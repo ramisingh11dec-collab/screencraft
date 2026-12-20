@@ -1,6 +1,8 @@
 # ScreenCraft
 
-![ScreenCraft — 100% Free Auto-Zoom Screen Recorder & Multi-Clip Studio](./public/og-card.png)
+[![ScreenCraft — 100% Free Auto-Zoom Screen Recorder & Multi-Clip Studio](./docs/demo.gif)](https://ramisingh11dec-collab.github.io/screencraft/)
+
+> **[▶ Try Free in Browser (Zero Install)](https://ramisingh11dec-collab.github.io/screencraft/)** · **[⬇ Download Desktop App (Mac / Win / Linux)](https://github.com/ramisingh11dec-collab/screencraft/releases/latest)** · **[🎬 Watch Full 1080p60 Demo MP4](https://github.com/ramisingh11dec-collab/screencraft/releases/download/v0.1.0/ScreenCraft-Launch-Demo-1080p60.mp4)**
 
 **100% Free, Open-Source Auto-Zoom Screen Recorder & Multi-Clip Studio for macOS, Windows, Linux & Browser.**
 
