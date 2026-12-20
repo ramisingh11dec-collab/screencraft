@@ -1,0 +1,38 @@
+appId: com.screencraft.desktop
+productName: ScreenCraft
+npmRebuild: false
+afterPack: scripts/after-pack-sign.mjs
+directories:
+  output: release
+files:
+  - dist/**/*
+  - dist-electron/**/*
+  - package.json
+asarUnpack:
+  - node_modules/uiohook-napi/**/*
+mac:
+  icon: build/icon.icns
+  category: public.app-category.video
+  target:
+    - dmg
+    - zip
+  hardenedRuntime: true
+  entitlements: build/entitlements.mac.plist
+  entitlementsInherit: build/entitlements.mac.plist
+  extendInfo:
+    NSCameraUsageDescription: ScreenCraft uses the camera to record a picture-in-picture webcam bubble.
+    NSMicrophoneUsageDescription: ScreenCraft uses the microphone to record voiceover narration.
+    NSScreenCaptureUsageDescription: ScreenCraft captures your screen or application windows for recording.
+    NSAudioCaptureUsageDescription: ScreenCraft captures system audio when System Audio recording is enabled.
+win:
+  icon: build/icon.ico
+  target:
+    - nsis
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+linux:
+  icon: build/icon.png
+  target:
+    - AppImage
+  category: AudioVideo

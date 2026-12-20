@@ -1,0 +1,930 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Braces,
+  Crosshair,
+  Download,
+  Film,
+  Gauge,
+  Layers,
+  Pause,
+  Play,
+  Redo2,
+  RotateCcw,
+  Undo2,
+  Volume2,
+  VolumeX,
+  ZoomIn,
+} from 'lucide-react';
+import type { AspectRatioId } from '@shared/types';
+import { evaluateCameraAtTime } from '@/engine/autoZoom';
+import { renderSlideFrame, renderStudioFrame } from '@/engine/compositor';
+import { ASPECT_RATIO_PRESETS } from '@/engine/presets';
+import { buildSmoothedCursorTrack } from '@/engine/springCursor';
+import {
+  getTotalTimelineDurationMs,
+  resolveTimelineAt,
+} from '@/engine/timelineMapper';
+import { useEditorStore } from '@/store/useEditorStore';
+import { ExportModal } from './ExportModal';
+import { InspectorPanel } from './InspectorPanel';
+import { Timeline } from './Timeline';
+import { WorkflowHeader } from './WorkflowHeader';
+
+const PLAYBACK_SPEEDS = [0.5, 1, 1.25, 1.5, 2];
+
+export const EditorView: React.FC = () => {
+  const project = useEditorStore((s) => s.project);
+  const projectName = useEditorStore((s) => s.projectName);
+  const clips = useEditorStore((s) => s.clips);
+  const style = useEditorStore((s) => s.style);
+  const zoomBlocks = useEditorStore((s) => s.zoomBlocks);
+  const currentTimeMs = useEditorStore((s) => s.currentTimeMs);
+  const isPlaying = useEditorStore((s) => s.isPlaying);
+  const playbackRate = useEditorStore((s) => s.playbackRate);
+  const previewMuted = useEditorStore((s) => s.previewMuted);
+  const selectedBlockId = useEditorStore((s) => s.selectedBlockId);
+
+  const setProjectName = useEditorStore((s) => s.setProjectName);
+  const updateStyle = useEditorStore((s) => s.updateStyle);
+  const setCurrentTimeMs = useEditorStore((s) => s.setCurrentTimeMs);
+  const setIsPlaying = useEditorStore((s) => s.setIsPlaying);
+  const setPlaybackRate = useEditorStore((s) => s.setPlaybackRate);
+  const setPreviewMuted = useEditorStore((s) => s.setPreviewMuted);
+  const setSelectedBlockId = useEditorStore((s) => s.setSelectedBlockId);
+  const closeProject = useEditorStore((s) => s.closeProject);
+  const addZoomBlockAt = useEditorStore((s) => s.addZoomBlockAt);
+  const updateZoomBlock = useEditorStore((s) => s.updateZoomBlock);
+  const splitAtPlayhead = useEditorStore((s) => s.splitAtPlayhead);
+
+  const [showExport, setShowExport] = useState(false);
+  const [aimMode, setAimMode] = useState(false);
+  const [isAimDragging, setIsAimDragging] = useState(false);
+  const [toast, setToast] = useState<string | null>(null);
+  const [videoError, setVideoError] = useState<string | null>(null);
+  const [stageBox, setStageBox] = useState<{ w: number; h: number }>({ w: 800, h: 450 });
+
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const videoElsRef = useRef<Map<string, HTMLVideoElement>>(new Map());
+  const webcamElsRef = useRef<Map<string, HTMLVideoElement>>(new Map());
+  const primedUrlsRef = useRef<Set<string>>(new Set());
+  const syntheticScratchRef = useRef<HTMLCanvasElement | null>(null);
+  const lastActiveClipIdRef = useRef<string | null>(null);
+  const loopRestartLockRef = useRef<number>(0);
+
+  // Unique offscreen <video> URLs across all timeline clips (instant cuts between clips!)
+  const uniqueVideoUrls = useMemo(() => {
+    const urls = new Set<string>();
+    for (const c of clips) {
+      if (c.kind === 'video' && !c.isSyntheticDemo && c.videoUrl) {
+        urls.add(c.videoUrl);
+      }
+    }
+    return Array.from(urls);
+  }, [clips]);
+
+  const uniqueWebcamUrls = useMemo(() => {
+    const urls = new Set<string>();
+    for (const c of clips) {
+      if (c.kind === 'video' && c.webcamUrl) {
+        urls.add(c.webcamUrl);
+      }
+    }
+    return Array.from(urls);
+  }, [clips]);
+
+  // Measure available canvas stage box so <canvas> ALWAYS fits with 0px overlap at every aspect ratio
+  useEffect(() => {
+    const el = stageRef.current;
+    if (!el) return;
+    const measure = () => {
+      const rect = el.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        setStageBox({ w: Math.floor(rect.width), h: Math.floor(rect.height) });
+      }
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [videoError, project?.id]);
+
+  const showToast = useCallback((msg: string) => {
+    setToast(msg);
+    setTimeout(() => setToast((curr) => (curr === msg ? null : curr)), 2400);
+  }, []);
+
+  const selectedBlock = zoomBlocks.find((b) => b.id === selectedBlockId) ?? null;
+
+  const cursorTrack = useMemo(() => {
+    if (!project) return { fps: 60, dtMs: 1000 / 60, samples: [], clicks: [] };
+    return buildSmoothedCursorTrack(project.telemetry, style.cursor.smoothing, 60);
+  }, [project, style.cursor.smoothing]);
+
+  // Reset error & prime tracker when switching projects
+  useEffect(() => {
+    setVideoError(null);
+    primedUrlsRef.current.clear();
+    lastActiveClipIdRef.current = null;
+  }, [project?.id]);
+
+  // Helper: pause every backing <video> element except the currently active one(s)
+  const pauseAllVideosExcept = useCallback((keepVideoUrl?: string, keepWebcamUrl?: string) => {
+    videoElsRef.current.forEach((v, url) => {
+      if (url !== keepVideoUrl && !v.paused) v.pause();
+    });
+    webcamElsRef.current.forEach((v, url) => {
+      if (url !== keepWebcamUrl && !v.paused) v.pause();
+    });
+  }, []);
+
+  // Prime first decoded video frame cleanly for MediaRecorder WebMs and appended clips
+  const primeVideoElement = useCallback(async (url: string, sv: HTMLVideoElement) => {
+    if (primedUrlsRef.current.has(url)) return;
+    primedUrlsRef.current.add(url);
+
+    if (sv.readyState >= 1 && sv.videoWidth === 0 && sv.videoHeight === 0) {
+      if (url === useEditorStore.getState().project?.screenVideoUrl) {
+        setVideoError(
+          'This recording has no video track (audio only). Delete it and record a fresh take.',
+        );
+      }
+      return;
+    }
+
+    try {
+      sv.muted = true;
+      await sv.play();
+      await new Promise<void>((resolve) => {
+        const rvfc = (
+          sv as HTMLVideoElement & {
+            requestVideoFrameCallback?: (cb: () => void) => number;
+          }
+        ).requestVideoFrameCallback;
+        if (typeof rvfc === 'function') {
+          rvfc.call(sv, () => resolve());
+          setTimeout(resolve, 250);
+        } else {
+          setTimeout(resolve, 140);
+        }
+      });
+      const st = useEditorStore.getState();
+      const resolved = resolveTimelineAt(st.currentTimeMs, st.clips);
+      const isActivePlaying =
+        st.isPlaying &&
+        resolved?.kind === 'video' &&
+        !resolved.clip.isSyntheticDemo &&
+        resolved.clip.videoUrl === url;
+      if (!isActivePlaying) {
+        sv.pause();
+      }
+      sv.muted =
+        st.previewMuted || (resolved?.kind === 'video' ? Boolean(resolved.clip.muted) : false);
+    } catch {
+      sv.muted = useEditorStore.getState().previewMuted;
+    }
+  }, []);
+
+  // Helper to start/resume media at an exact output timeline position
+  const resumeAtOutputMs = useCallback(
+    (outMs: number) => {
+      const st = useEditorStore.getState();
+      const resolved = resolveTimelineAt(outMs, st.clips);
+      if (!resolved || resolved.kind !== 'video' || resolved.clip.isSyntheticDemo) {
+        pauseAllVideosExcept();
+        lastActiveClipIdRef.current = null;
+        return;
+      }
+
+      const { clip, sourceTimeMs } = resolved;
+      const targetSec = Math.max(0, sourceTimeMs / 1000);
+      const effRate = Math.max(0.25, Math.min(4, (clip.speed || 1) * st.playbackRate));
+      const effMuted = Boolean(clip.muted || st.previewMuted);
+
+      pauseAllVideosExcept(clip.videoUrl, clip.webcamUrl);
+      lastActiveClipIdRef.current = clip.id;
+
+      const sv = videoElsRef.current.get(clip.videoUrl);
+      if (sv) {
+        sv.muted = effMuted;
+        sv.playbackRate = effRate;
+        if (Number.isFinite(targetSec) && Math.abs(sv.currentTime - targetSec) > 0.06) {
+          sv.currentTime = targetSec;
+        }
+        if (sv.paused || sv.ended) {
+          void sv.play().catch(() => {});
+        }
+      }
+
+      if (clip.webcamUrl) {
+        const wv = webcamElsRef.current.get(clip.webcamUrl);
+        if (wv) {
+          wv.playbackRate = effRate;
+          if (Number.isFinite(targetSec) && Math.abs(wv.currentTime - targetSec) > 0.06) {
+            wv.currentTime = targetSec;
+          }
+          if (wv.paused || wv.ended) {
+            void wv.play().catch(() => {});
+          }
+        }
+      }
+    },
+    [pauseAllVideosExcept],
+  );
+
+  // Undo / Redo / Spacebar / Split (S) shortcuts with tactile toast feedback
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      if (e.code === 'Space') {
+        e.preventDefault();
+        const st = useEditorStore.getState();
+        st.setIsPlaying(!st.isPlaying);
+      } else if (
+        e.key.toLowerCase() === 's' &&
+        !e.metaKey &&
+        !e.ctrlKey &&
+        !e.altKey
+      ) {
+        e.preventDefault();
+        const ok = splitAtPlayhead();
+        if (ok) {
+          showToast('Split clip at playhead');
+        }
+      } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
+        e.preventDefault();
+        if (e.shiftKey) {
+          useEditorStore.temporal.getState().redo();
+          showToast('Redid last change');
+        } else {
+          useEditorStore.temporal.getState().undo();
+          showToast('Undid last change');
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [showToast, splitAtPlayhead]);
+
+  // Keep preview mute & playbackRate synced to active backing video elements
+  useEffect(() => {
+    const resolved = resolveTimelineAt(currentTimeMs, clips);
+    if (resolved?.kind === 'video' && !resolved.clip.isSyntheticDemo) {
+      const sv = videoElsRef.current.get(resolved.clip.videoUrl);
+      const effRate = Math.max(0.25, Math.min(4, (resolved.clip.speed || 1) * playbackRate));
+      if (sv) {
+        sv.muted = Boolean(resolved.clip.muted || previewMuted);
+        sv.playbackRate = effRate;
+      }
+      if (resolved.clip.webcamUrl) {
+        const wv = webcamElsRef.current.get(resolved.clip.webcamUrl);
+        if (wv) wv.playbackRate = effRate;
+      }
+    }
+  }, [previewMuted, playbackRate, clips, currentTimeMs]);
+
+  // Sync backing video elements when seeking while paused
+  useEffect(() => {
+    if (isPlaying) return;
+    const resolved = resolveTimelineAt(currentTimeMs, clips);
+    if (!resolved || resolved.kind !== 'video' || resolved.clip.isSyntheticDemo) return;
+    const targetSec = Math.max(0, resolved.sourceTimeMs / 1000);
+    const sv = videoElsRef.current.get(resolved.clip.videoUrl);
+    if (
+      sv &&
+      sv.readyState >= 2 &&
+      Number.isFinite(targetSec) &&
+      Math.abs(sv.currentTime - targetSec) > 0.04
+    ) {
+      sv.currentTime = targetSec;
+    }
+    if (resolved.clip.webcamUrl) {
+      const wv = webcamElsRef.current.get(resolved.clip.webcamUrl);
+      if (
+        wv &&
+        wv.readyState >= 2 &&
+        Number.isFinite(targetSec) &&
+        Math.abs(wv.currentTime - targetSec) > 0.04
+      ) {
+        wv.currentTime = targetSec;
+      }
+    }
+  }, [currentTimeMs, isPlaying, clips]);
+
+  // Start/pause hidden video elements when Play/Pause toggles
+  useEffect(() => {
+    if (isPlaying) {
+      resumeAtOutputMs(useEditorStore.getState().currentTimeMs);
+    } else {
+      pauseAllVideosExcept();
+    }
+  }, [isPlaying, resumeAtOutputMs, pauseAllVideosExcept]);
+
+  // 60 FPS Live Canvas Preview Render Loop (unified multi-clip video + Studio slides + Loop 2+ audio!)
+  useEffect(() => {
+    if (!project) return;
+    if (project.isSyntheticDemo && !syntheticScratchRef.current) {
+      const c = document.createElement('canvas');
+      c.width = 1280;
+      c.height = 720;
+      syntheticScratchRef.current = c;
+    }
+
+    let rafId = 0;
+    let lastPerf = performance.now();
+
+    const preset =
+      ASPECT_RATIO_PRESETS.find((p) => p.id === style.aspectRatio) ?? ASPECT_RATIO_PRESETS[0];
+    const previewScale = 720 / Math.min(preset.width, preset.height);
+    const canvasW = Math.round(preset.width * Math.min(1, previewScale));
+    const canvasH = Math.round(preset.height * Math.min(1, previewScale));
+
+    const canvas = canvasRef.current;
+    if (canvas && (canvas.width !== canvasW || canvas.height !== canvasH)) {
+      canvas.width = canvasW;
+      canvas.height = canvasH;
+    }
+
+    const tick = (now: number) => {
+      const dt = Math.min(50, now - lastPerf);
+      lastPerf = now;
+
+      const state = useEditorStore.getState();
+      const totalOutputMs = Math.max(100, getTotalTimelineDurationMs(state.clips));
+      let outTimeMs = state.currentTimeMs;
+
+      if (state.isPlaying) {
+        const prevResolved = resolveTimelineAt(outTimeMs, state.clips);
+        outTimeMs += dt * state.playbackRate;
+
+        // Check if active video element hit its natural EOF slightly before declared end
+        let hitLastClipNaturalEnd = false;
+        if (prevResolved?.kind === 'video' && !prevResolved.clip.isSyntheticDemo) {
+          const prevSv = videoElsRef.current.get(prevResolved.clip.videoUrl);
+          if (prevSv && prevSv.ended && now - loopRestartLockRef.current > 250) {
+            if (prevResolved.clipIndex < state.clips.length - 1) {
+              // Smoothly jump into the next clip on the magnetic timeline!
+              outTimeMs = prevResolved.endOutMs + 1;
+            } else {
+              hitLastClipNaturalEnd = true;
+            }
+          }
+        }
+
+        if (outTimeMs >= totalOutputMs || hitLastClipNaturalEnd) {
+          loopRestartLockRef.current = now;
+          outTimeMs = 0;
+          const loopStart = resolveTimelineAt(0, state.clips);
+          if (loopStart?.kind === 'video' && !loopStart.clip.isSyntheticDemo) {
+            const sv = videoElsRef.current.get(loopStart.clip.videoUrl);
+            const effRate = Math.max(
+              0.25,
+              Math.min(4, (loopStart.clip.speed || 1) * state.playbackRate),
+            );
+            pauseAllVideosExcept(loopStart.clip.videoUrl, loopStart.clip.webcamUrl);
+            lastActiveClipIdRef.current = loopStart.clip.id;
+            if (sv) {
+              // Explicitly seek AND call play() so audio ALWAYS continues on Loop 2, Loop 3, etc.!
+              sv.muted = Boolean(loopStart.clip.muted || state.previewMuted);
+              sv.playbackRate = effRate;
+              sv.currentTime = Math.max(0, loopStart.sourceTimeMs / 1000);
+              void sv.play().catch(() => {});
+            }
+            if (loopStart.clip.webcamUrl) {
+              const wv = webcamElsRef.current.get(loopStart.clip.webcamUrl);
+              if (wv) {
+                wv.playbackRate = effRate;
+                wv.currentTime = Math.max(0, loopStart.sourceTimeMs / 1000);
+                void wv.play().catch(() => {});
+              }
+            }
+          } else {
+            pauseAllVideosExcept();
+            lastActiveClipIdRef.current = null;
+          }
+        } else {
+          const currResolved = resolveTimelineAt(outTimeMs, state.clips);
+          if (!currResolved || currResolved.kind === 'slide' || currResolved.clip.isSyntheticDemo) {
+            pauseAllVideosExcept();
+            lastActiveClipIdRef.current = null;
+          } else {
+            const { clip, sourceTimeMs } = currResolved;
+            const enteringClip = lastActiveClipIdRef.current !== clip.id;
+            const targetSec = sourceTimeMs / 1000;
+            const effRate = Math.max(0.25, Math.min(4, (clip.speed || 1) * state.playbackRate));
+            const effMuted = Boolean(clip.muted || state.previewMuted);
+
+            if (enteringClip) {
+              pauseAllVideosExcept(clip.videoUrl, clip.webcamUrl);
+            }
+
+            const sv = videoElsRef.current.get(clip.videoUrl);
+            if (sv) {
+              sv.muted = effMuted;
+              sv.playbackRate = effRate;
+              if (enteringClip || sv.paused || sv.ended) {
+                sv.currentTime = Math.max(0, targetSec);
+                void sv.play().catch(() => {});
+              } else if (Math.abs(sv.currentTime - targetSec) > 0.28) {
+                sv.currentTime = Math.max(0, targetSec);
+              }
+            }
+            if (clip.webcamUrl) {
+              const wv = webcamElsRef.current.get(clip.webcamUrl);
+              if (wv) {
+                wv.playbackRate = effRate;
+                if (enteringClip || wv.paused || wv.ended) {
+                  wv.currentTime = Math.max(0, targetSec);
+                  void wv.play().catch(() => {});
+                }
+              }
+            }
+            lastActiveClipIdRef.current = clip.id;
+          }
+        }
+
+        state.setCurrentTimeMs(outTimeMs);
+      }
+
+      const ctx = canvasRef.current?.getContext('2d');
+      if (ctx && canvasRef.current) {
+        const frame = resolveTimelineAt(outTimeMs, state.clips);
+        if (frame?.kind === 'slide') {
+          renderSlideFrame({
+            ctx,
+            width: canvasRef.current.width,
+            height: canvasRef.current.height,
+            slide: frame.clip,
+            slideLocalMs: frame.localOutMs,
+            style: state.style,
+          });
+        } else if (frame?.kind === 'video') {
+          const isPrimary = Boolean(frame.clip.isPrimaryRecording);
+          const sv = !frame.clip.isSyntheticDemo
+            ? (videoElsRef.current.get(frame.clip.videoUrl) ?? null)
+            : null;
+          const wv = frame.clip.webcamUrl
+            ? (webcamElsRef.current.get(frame.clip.webcamUrl) ?? null)
+            : null;
+
+          renderStudioFrame({
+            ctx,
+            width: canvasRef.current.width,
+            height: canvasRef.current.height,
+            timeMs: frame.sourceTimeMs,
+            style: state.style,
+            zoomBlocks: isPrimary ? state.zoomBlocks : [],
+            cursorTrack,
+            source: sv && sv.readyState >= 2 ? sv : null,
+            sourceWidth: sv?.videoWidth ?? 0,
+            sourceHeight: sv?.videoHeight ?? 0,
+            cropRegion: isPrimary ? project.telemetry.cropRegion : undefined,
+            webcamSource: wv && wv.readyState >= 2 ? wv : null,
+            webcamWidth: wv?.videoWidth ?? 0,
+            webcamHeight: wv?.videoHeight ?? 0,
+            isSyntheticDemo: frame.clip.isSyntheticDemo,
+            applyTelemetry: isPrimary,
+            syntheticScratch: syntheticScratchRef.current,
+          });
+        }
+      }
+
+      rafId = requestAnimationFrame(tick);
+    };
+
+    rafId = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(rafId);
+  }, [project, style.aspectRatio, cursorTrack, pauseAllVideosExcept]);
+
+  if (!project) return null;
+
+  const resolvedNow = resolveTimelineAt(currentTimeMs, clips);
+  const activeCamera =
+    resolvedNow?.kind === 'video' && resolvedNow.clip.isPrimaryRecording
+      ? evaluateCameraAtTime(resolvedNow.sourceTimeMs, zoomBlocks)
+      : { scale: 1, cx: 0.5, cy: 0.5, activeBlockId: null };
+
+  const aspectPreset =
+    ASPECT_RATIO_PRESETS.find((p) => p.id === style.aspectRatio) ?? ASPECT_RATIO_PRESETS[0];
+  const aspectRatio = aspectPreset.width / aspectPreset.height;
+  const maxStageW = Math.max(120, stageBox.w - 8);
+  const maxStageH = Math.max(120, stageBox.h - 8);
+  let fittedCanvasW = maxStageW;
+  let fittedCanvasH = fittedCanvasW / aspectRatio;
+  if (fittedCanvasH > maxStageH) {
+    fittedCanvasH = maxStageH;
+    fittedCanvasW = fittedCanvasH * aspectRatio;
+  }
+  fittedCanvasW = Math.floor(fittedCanvasW);
+  fittedCanvasH = Math.floor(fittedCanvasH);
+
+  // Convert pointer coordinates on the preview canvas into normalized [0, 1] focal point
+  const canvasEventToNormalized = (
+    e: React.PointerEvent<HTMLCanvasElement> | React.MouseEvent<HTMLCanvasElement>,
+  ) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    const nx = Math.max(0.02, Math.min(0.98, (e.clientX - rect.left) / rect.width));
+    const ny = Math.max(0.02, Math.min(0.98, (e.clientY - rect.top) / rect.height));
+    return { x: Number(nx.toFixed(3)), y: Number(ny.toFixed(3)) };
+  };
+
+  const handleCanvasPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (aimMode && selectedBlock) {
+      setIsPlaying(false);
+      setIsAimDragging(true);
+      const pt = canvasEventToNormalized(e);
+      updateZoomBlock(selectedBlock.id, { x: pt.x, y: pt.y });
+      return;
+    }
+    setIsPlaying(!isPlaying);
+  };
+
+  const handleCanvasPointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (!isAimDragging || !aimMode || !selectedBlock) return;
+    const pt = canvasEventToNormalized(e);
+    updateZoomBlock(selectedBlock.id, { x: pt.x, y: pt.y });
+  };
+
+  const handleCanvasPointerUp = () => {
+    if (isAimDragging && selectedBlock) {
+      setIsAimDragging(false);
+      showToast(
+        `Zoom target set to (${Math.round(selectedBlock.x * 100)}%, ${Math.round(selectedBlock.y * 100)}%)`,
+      );
+    }
+  };
+
+  const handleCanvasDoubleClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    if (resolvedNow?.kind !== 'video' || !resolvedNow.clip.isPrimaryRecording) return;
+    const pt = canvasEventToNormalized(e);
+    addZoomBlockAt(resolvedNow.sourceTimeMs, pt.x, pt.y);
+    showToast(`Added 2.0× zoom at ${(resolvedNow.sourceTimeMs / 1000).toFixed(1)}s`);
+  };
+
+  const cyclePlaybackSpeed = () => {
+    const idx = PLAYBACK_SPEEDS.indexOf(playbackRate);
+    const next = PLAYBACK_SPEEDS[(idx + 1) % PLAYBACK_SPEEDS.length];
+    setPlaybackRate(next);
+    showToast(`Preview speed: ${next}×`);
+  };
+
+  const handleExportMcpBundle = async () => {
+    if (window.electronAPI) {
+      const saved = await window.electronAPI.exportBundle({
+        projectName,
+        telemetry: project.telemetry,
+        zoomBlocks,
+        clips,
+        style,
+      });
+      if (saved) showToast('Saved project JSON bundle');
+    } else {
+      const blob = new Blob(
+        [
+          JSON.stringify(
+            {
+              schemaVersion: '1.1.0',
+              projectName,
+              telemetry: project.telemetry,
+              zoomBlocks,
+              clips,
+              style,
+            },
+            null,
+            2,
+          ),
+        ],
+        { type: 'application/json' },
+      );
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `${projectName.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-bundle.json`;
+      a.click();
+      showToast('Downloaded project JSON bundle');
+    }
+  };
+
+  return (
+    <div className="relative flex h-full flex-col bg-[#0b0c10] text-zinc-100">
+      {/* Offscreen-rendered (NOT display:none!) video pool for every unique clip URL */}
+      {uniqueVideoUrls.map((url) => (
+        <video
+          key={url}
+          ref={(el) => {
+            if (el) {
+              videoElsRef.current.set(url, el);
+              if (el.readyState >= 1) void primeVideoElement(url, el);
+            } else {
+              videoElsRef.current.delete(url);
+            }
+          }}
+          src={url}
+          preload="auto"
+          playsInline
+          onLoadedMetadata={(e) => {
+            void primeVideoElement(url, e.currentTarget);
+          }}
+          onEnded={() => {
+            const st = useEditorStore.getState();
+            if (!st.isPlaying) return;
+            const resolved = resolveTimelineAt(st.currentTimeMs, st.clips);
+            if (resolved?.kind === 'video' && resolved.clip.videoUrl === url) {
+              if (resolved.clipIndex < st.clips.length - 1) {
+                const nextStart = resolved.endOutMs + 1;
+                st.setCurrentTimeMs(nextStart);
+                resumeAtOutputMs(nextStart);
+              } else {
+                st.setCurrentTimeMs(0);
+                resumeAtOutputMs(0);
+              }
+            }
+          }}
+          onError={() => {
+            if (url === project.screenVideoUrl) {
+              setVideoError(
+                'Unable to decode recorded video. Check macOS Screen Recording permission and record again.',
+              );
+            }
+          }}
+          className="pointer-events-none fixed top-0 left-0 h-px w-px opacity-[0.001]"
+        />
+      ))}
+
+      {uniqueWebcamUrls.map((url) => (
+        <video
+          key={`cam_${url}`}
+          ref={(el) => {
+            if (el) webcamElsRef.current.set(url, el);
+            else webcamElsRef.current.delete(url);
+          }}
+          src={url}
+          preload="auto"
+          muted
+          playsInline
+          className="pointer-events-none fixed top-0 left-0 h-px w-px opacity-[0.001]"
+        />
+      ))}
+
+      {/* Guided 3-Step Workflow Header */}
+      <WorkflowHeader
+        activeStep={showExport ? 'export' : 'edit'}
+        hasProject
+        onSelectStep={(step) => {
+          if (step === 'capture') closeProject();
+          if (step === 'edit') setShowExport(false);
+          if (step === 'export') {
+            setIsPlaying(false);
+            setShowExport(true);
+          }
+        }}
+        leftExtra={
+          <input
+            value={projectName}
+            onChange={(e) => setProjectName(e.target.value)}
+            aria-label="Project title"
+            className="w-44 rounded-lg border border-transparent bg-white/5 px-2.5 py-1 text-xs font-semibold text-zinc-100 outline-none transition focus:border-[#ff5e3a]/60 focus:bg-black/60"
+          />
+        }
+        rightExtra={
+          <>
+            <button
+              onClick={() => {
+                useEditorStore.temporal.getState().undo();
+                showToast('Undid last change');
+              }}
+              title="Undo (Cmd+Z)"
+              className="rounded-full border border-white/10 bg-white/5 p-1.5 text-zinc-300 transition active:scale-90 hover:bg-white/10 hover:text-white"
+            >
+              <Undo2 className="h-3.5 w-3.5" />
+            </button>
+            <button
+              onClick={() => {
+                useEditorStore.temporal.getState().redo();
+                showToast('Redid last change');
+              }}
+              title="Redo (Cmd+Shift+Z)"
+              className="rounded-full border border-white/10 bg-white/5 p-1.5 text-zinc-300 transition active:scale-90 hover:bg-white/10 hover:text-white"
+            >
+              <Redo2 className="h-3.5 w-3.5" />
+            </button>
+
+            <button
+              onClick={() => void handleExportMcpBundle()}
+              title="Export telemetry & timeline JSON bundle"
+              className="flex items-center gap-1.5 rounded-full border border-white/10 bg-white/5 px-3 py-1.5 text-xs font-medium text-zinc-300 transition active:scale-95 hover:bg-white/10 hover:text-white"
+            >
+              <Braces className="h-3.5 w-3.5 text-[#14f195]" />
+              JSON
+            </button>
+
+            <button
+              onClick={() => {
+                setIsPlaying(false);
+                setShowExport(true);
+              }}
+              className="flex items-center gap-1.5 rounded-full bg-gradient-to-r from-[#ff5e3a] to-[#ff8c1a] px-4 py-1.5 text-xs font-bold text-white shadow-[0_6px_20px_rgba(255,94,58,0.35)] transition active:scale-95 hover:brightness-110"
+            >
+              <Download className="h-3.5 w-3.5" />
+              Export MP4
+            </button>
+          </>
+        }
+      />
+
+      {/* Middle Studio Stage + Right Inspector */}
+      <div className="flex min-h-0 flex-1 overflow-hidden">
+        <main className="relative flex min-h-0 flex-1 flex-col items-center overflow-hidden bg-[#0b0c10] p-4">
+          {/* Top Canvas Micro-Bar */}
+          <div className="mb-2 flex w-full max-w-4xl shrink-0 flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              {resolvedNow?.kind === 'slide' ? (
+                <span className="flex items-center gap-1.5 rounded-full bg-[#14f195]/18 px-3 py-1 text-[11px] font-semibold text-[#14f195] ring-1 ring-[#14f195]/40">
+                  <Layers className="h-3 w-3" />
+                  Slide · {resolvedNow.clip.layout === 'framed' ? 'Framed' : 'Full'}
+                </span>
+              ) : resolvedNow?.kind === 'video' && !resolvedNow.clip.isPrimaryRecording ? (
+                <span className="flex items-center gap-1.5 rounded-full bg-violet-500/20 px-3 py-1 text-[11px] font-semibold text-violet-200 ring-1 ring-violet-400/40">
+                  <Film className="h-3 w-3" />
+                  {resolvedNow.clip.label}
+                </span>
+              ) : (
+                <span
+                  className={`flex items-center gap-1.5 rounded-full px-3 py-1 font-mono text-[11px] font-semibold transition ${
+                    activeCamera.scale > 1.02
+                      ? 'bg-[#ff5e3a]/20 text-[#ff9966] ring-1 ring-[#ff5e3a]/50'
+                      : 'bg-white/6 text-zinc-400'
+                  }`}
+                >
+                  <ZoomIn className="h-3 w-3" />
+                  {activeCamera.scale.toFixed(2)}×
+                </span>
+              )}
+
+              {selectedBlock && (
+                <button
+                  onClick={() => {
+                    const next = !aimMode;
+                    setAimMode(next);
+                    if (next) {
+                      setIsPlaying(false);
+                      setSelectedBlockId(selectedBlock.id, true);
+                    }
+                  }}
+                  className={`flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-semibold transition active:scale-95 ${
+                    aimMode
+                      ? 'border-[#14f195] bg-[#14f195]/15 text-[#14f195]'
+                      : 'border-white/10 bg-white/5 text-zinc-300 hover:bg-white/10'
+                  }`}
+                >
+                  <Crosshair className="h-3 w-3" />
+                  {aimMode ? 'Drag Video to Aim Zoom' : 'Aim Zoom on Canvas'}
+                </button>
+              )}
+            </div>
+
+            {/* Aspect Ratio Switcher */}
+            <div className="flex items-center gap-1 rounded-full border border-white/10 bg-black/50 p-0.5">
+              {ASPECT_RATIO_PRESETS.map((preset) => (
+                <button
+                  key={preset.id}
+                  onClick={() =>
+                    updateStyle((d) => {
+                      d.aspectRatio = preset.id as AspectRatioId;
+                    })
+                  }
+                  className={`rounded-full px-2.5 py-1 text-[11px] font-semibold transition active:scale-95 ${
+                    style.aspectRatio === preset.id
+                      ? 'bg-white text-black shadow'
+                      : 'text-zinc-400 hover:text-white'
+                  }`}
+                >
+                  {preset.id}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Diagnostic Error Banner */}
+          {videoError && (
+            <div className="mb-2 w-full max-w-4xl shrink-0 rounded-xl border border-red-500/35 bg-red-500/12 px-4 py-2 text-center text-xs font-medium text-red-200">
+              {videoError}
+            </div>
+          )}
+
+          {/* 60 FPS Preview Canvas fitted cleanly inside ResizeObserver bounds (guaranteed 0px overlap) */}
+          <div
+            ref={stageRef}
+            className="relative flex min-h-0 w-full flex-1 items-center justify-center overflow-hidden py-1"
+          >
+            <div
+              style={{ width: fittedCanvasW, height: fittedCanvasH }}
+              className="relative shrink-0"
+            >
+              <canvas
+                ref={canvasRef}
+                onPointerDown={handleCanvasPointerDown}
+                onPointerMove={handleCanvasPointerMove}
+                onPointerUp={handleCanvasPointerUp}
+                onPointerLeave={handleCanvasPointerUp}
+                onDoubleClick={handleCanvasDoubleClick}
+                className={`h-full w-full rounded-2xl border border-white/10 shadow-[0_24px_70px_rgba(0,0,0,0.75)] transition ${
+                  aimMode ? 'cursor-crosshair ring-2 ring-[#14f195]/50' : 'cursor-pointer'
+                }`}
+              />
+
+              {/* Visual Focal Target Reticle locked 1:1 to exact canvas dimensions */}
+              {aimMode &&
+                selectedBlock &&
+                resolvedNow?.kind === 'video' &&
+                resolvedNow.clip.isPrimaryRecording && (
+                  <div
+                    style={{
+                      left: `${selectedBlock.x * 100}%`,
+                      top: `${selectedBlock.y * 100}%`,
+                    }}
+                    className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2"
+                  >
+                    <div className="flex h-10 w-10 items-center justify-center rounded-full border-2 border-[#14f195] bg-[#14f195]/15 shadow-[0_0_24px_rgba(20,241,149,0.5)]">
+                      <div className="h-2 w-2 rounded-full bg-[#14f195]" />
+                    </div>
+                  </div>
+                )}
+            </div>
+          </div>
+
+          {/* Transport Bar (shrink-0 so it NEVER gets overlapped) */}
+          <div className="mt-2 flex shrink-0 items-center gap-2.5">
+            <button
+              onClick={() => {
+                setIsPlaying(false);
+                setCurrentTimeMs(0);
+              }}
+              title="Jump to start"
+              className="rounded-full border border-white/10 bg-white/5 p-2 text-zinc-300 transition active:scale-90 hover:bg-white/10 hover:text-white"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+            </button>
+
+            <button
+              onClick={() => setIsPlaying(!isPlaying)}
+              className="flex items-center gap-2 rounded-full bg-white px-6 py-2 text-xs font-bold text-zinc-950 shadow-lg transition active:scale-95 hover:bg-zinc-100"
+            >
+              {isPlaying ? (
+                <>
+                  <Pause className="h-3.5 w-3.5 fill-current" /> Pause
+                </>
+              ) : (
+                <>
+                  <Play className="h-3.5 w-3.5 fill-current" /> Play Preview
+                </>
+              )}
+            </button>
+
+            <button
+              onClick={cyclePlaybackSpeed}
+              title="Change preview playback speed"
+              className="flex items-center gap-1 rounded-full border border-white/10 bg-white/5 px-3 py-1.5 font-mono text-[11px] font-semibold text-zinc-200 transition active:scale-95 hover:bg-white/10"
+            >
+              <Gauge className="h-3.5 w-3.5 text-[#ff8c1a]" />
+              {playbackRate}×
+            </button>
+
+            <button
+              onClick={() => setPreviewMuted(!previewMuted)}
+              title={previewMuted ? 'Unmute preview audio' : 'Mute preview audio'}
+              className={`rounded-full border p-2 transition active:scale-90 ${
+                previewMuted
+                  ? 'border-red-500/40 bg-red-500/15 text-red-300'
+                  : 'border-white/10 bg-white/5 text-zinc-300 hover:bg-white/10 hover:text-white'
+              }`}
+            >
+              {previewMuted ? (
+                <VolumeX className="h-3.5 w-3.5" />
+              ) : (
+                <Volume2 className="h-3.5 w-3.5" />
+              )}
+            </button>
+
+            <span className="hidden text-[11px] text-zinc-500 lg:inline">
+              S to split · Drag clips to reorder · Space to play
+            </span>
+          </div>
+        </main>
+
+        <InspectorPanel onNotify={showToast} />
+      </div>
+
+      {/* Bottom Interactive Magnetic Timeline */}
+      <Timeline onNotify={showToast} />
+
+      {showExport && <ExportModal onClose={() => setShowExport(false)} />}
+
+      {/* Tactile Toast (bottom-right so it never overlaps canvas or aspect ratio bar) */}
+      {toast && (
+        <div className="pointer-events-none fixed right-5 bottom-5 z-50 rounded-full border border-white/15 bg-[#151822]/95 px-4 py-1.5 text-xs font-medium text-white shadow-2xl backdrop-blur-xl">
+          {toast}
+        </div>
+      )}
+    </div>
+  );
+};
