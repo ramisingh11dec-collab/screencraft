@@ -1,0 +1,223 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>ScreenCraft — Auto-Zoom Screen Studio</title>
+    <style>
+      * {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+      }
+      body {
+        width: 344px;
+        background: #0b0c10;
+        color: #f4f4f5;
+        font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Inter', system-ui, sans-serif;
+        -webkit-font-smoothing: antialiased;
+      }
+      .shell {
+        padding: 16px;
+        background: radial-gradient(circle at 85% 0%, rgba(255, 94, 58, 0.16), transparent 55%),
+          radial-gradient(circle at 10% 100%, rgba(20, 241, 149, 0.08), transparent 50%),
+          #0b0c10;
+      }
+      .header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        margin-bottom: 14px;
+      }
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 9px;
+      }
+      .logo {
+        width: 28px;
+        height: 28px;
+        border-radius: 8px;
+      }
+      .brand-name {
+        font-size: 15px;
+        font-weight: 800;
+        letter-spacing: -0.02em;
+      }
+      .badge {
+        font-size: 10px;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.06em;
+        color: #14f195;
+        background: rgba(20, 241, 149, 0.12);
+        border: 1px solid rgba(20, 241, 149, 0.32);
+        padding: 3px 8px;
+        border-radius: 999px;
+      }
+      .tab-pill {
+        background: rgba(255, 255, 255, 0.04);
+        border: 1px solid rgba(255, 255, 255, 0.08);
+        border-radius: 12px;
+        padding: 9px 11px;
+        margin-bottom: 12px;
+      }
+      .tab-status {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 11px;
+        font-weight: 600;
+        color: #14f195;
+        margin-bottom: 2px;
+      }
+      .tab-status.warn {
+        color: #fbbf24;
+      }
+      .dot {
+        width: 7px;
+        height: 7px;
+        border-radius: 999px;
+        background: currentColor;
+        flex-shrink: 0;
+      }
+      .tab-title {
+        font-size: 11px;
+        color: #a1a1aa;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .btn-primary {
+        width: 100%;
+        border: none;
+        border-radius: 14px;
+        padding: 12px 14px;
+        font-size: 13px;
+        font-weight: 700;
+        color: #fff;
+        background: linear-gradient(95deg, #ff5e3a, #ff8c1a);
+        box-shadow: 0 8px 22px rgba(255, 94, 58, 0.35);
+        cursor: pointer;
+        transition: transform 0.12s ease, filter 0.15s ease;
+        margin-bottom: 8px;
+      }
+      .btn-primary:hover {
+        filter: brightness(1.08);
+      }
+      .btn-primary:active {
+        transform: scale(0.98);
+      }
+      .btn-row {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 8px;
+        margin-bottom: 14px;
+      }
+      .btn-secondary {
+        border: 1px solid rgba(255, 255, 255, 0.11);
+        background: rgba(255, 255, 255, 0.05);
+        color: #e4e4e7;
+        border-radius: 12px;
+        padding: 9px 10px;
+        font-size: 11.5px;
+        font-weight: 600;
+        cursor: pointer;
+        transition: background 0.15s ease, transform 0.12s ease;
+      }
+      .btn-secondary:hover {
+        background: rgba(255, 255, 255, 0.1);
+        color: #fff;
+      }
+      .btn-secondary:active {
+        transform: scale(0.98);
+      }
+      .toggles {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 6px;
+        margin-bottom: 12px;
+      }
+      .toggle {
+        border: 1px solid rgba(255, 255, 255, 0.09);
+        background: rgba(0, 0, 0, 0.42);
+        color: #a1a1aa;
+        border-radius: 10px;
+        padding: 7px 6px;
+        font-size: 11px;
+        font-weight: 600;
+        cursor: pointer;
+        text-align: center;
+        transition: all 0.15s ease;
+      }
+      .toggle.on {
+        border-color: rgba(20, 241, 149, 0.45);
+        background: rgba(20, 241, 149, 0.12);
+        color: #ffffff;
+      }
+      .footer {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding-top: 10px;
+        border-top: 1px solid rgba(255, 255, 255, 0.07);
+        font-size: 10.5px;
+        color: #71717a;
+      }
+      .footer a {
+        color: #ff9966;
+        text-decoration: none;
+        font-weight: 600;
+      }
+      .footer a:hover {
+        color: #ffffff;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="shell">
+      <div class="header">
+        <div class="brand">
+          <img class="logo" src="icons/icon-48.png" alt="ScreenCraft" />
+          <span class="brand-name">ScreenCraft</span>
+        </div>
+        <span class="badge">Free · 4K</span>
+      </div>
+
+      <div class="tab-pill">
+        <div id="tab-status" class="tab-status">
+          <span class="dot"></span>
+          <span id="tab-status-text">Checking active tab…</span>
+        </div>
+        <div id="tab-title" class="tab-title"></div>
+      </div>
+
+      <button id="btn-record-tab" class="btn-primary">
+        ● Record This Tab + Auto-Zoom
+      </button>
+
+      <div class="btn-row">
+        <button id="btn-record-screen" class="btn-secondary">Screen / Window</button>
+        <button id="btn-open-studio" class="btn-secondary">Open Studio / MP4</button>
+      </div>
+
+      <div class="toggles">
+        <button id="toggle-mic" class="toggle on">Mic On</button>
+        <button id="toggle-audio" class="toggle">Tab Audio</button>
+        <button id="toggle-countdown" class="toggle on">3s Timer</button>
+      </div>
+
+      <div class="footer">
+        <span>100% local · Zero watermark</span>
+        <a
+          href="https://github.com/ramisingh11dec-collab/screencraft/releases/latest"
+          target="_blank"
+          rel="noreferrer"
+        >
+          Desktop App ↗
+        </a>
+      </div>
+    </div>
+    <script src="popup.js"></script>
+  </body>
+</html>

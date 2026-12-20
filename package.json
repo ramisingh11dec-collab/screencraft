@@ -10,6 +10,7 @@
     "dev": "npm run build:electron && concurrently -k -n vite,electron \"vite\" \"wait-on http://localhost:5173 && electron .\"",
     "build:electron": "node scripts/build-electron.mjs",
     "build:web": "vite build",
+    "build:extension": "npm run build:web && node scripts/build-extension.mjs",
     "build": "npm run build:electron && npm run build:web",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",

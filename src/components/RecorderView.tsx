@@ -33,6 +33,11 @@ import type {
   TelemetryData,
 } from '@shared/types';
 import { createSyntheticDemoProject } from '@/engine/demoProject';
+import {
+  createExtensionTelemetrySession,
+  parseExtensionLaunchContext,
+  type ExtensionTelemetrySession,
+} from '@/engine/extensionBridge';
 import { OverlayPill } from './OverlayHUD';
 import { RegionSelectorCanvas } from './RegionSelector';
 import { WorkflowHeader } from './WorkflowHeader';
@@ -122,6 +127,7 @@ async function probeImportedDurationMs(url: string): Promise<{ durationMs: numbe
 export const RecorderView: React.FC<RecorderViewProps> = ({ onOpenProject }) => {
   const isElectron = Boolean(window.electronAPI);
   const initialPrefs = useRef(readRecorderPrefs()).current;
+  const extCtx = useRef(parseExtensionLaunchContext()).current;
 
   const [sources, setSources] = useState<CaptureSource[]>([]);
   const [selectedSourceId, setSelectedSourceId] = useState<string>('');
@@ -137,10 +143,14 @@ export const RecorderView: React.FC<RecorderViewProps> = ({ onOpenProject }) => 
   const [movingToApps, setMovingToApps] = useState(false);
   const [nativePickerAvailable, setNativePickerAvailable] = useState(false);
 
-  const [micEnabled, setMicEnabled] = useState(initialPrefs.micEnabled);
-  const [systemAudioEnabled, setSystemAudioEnabled] = useState(initialPrefs.systemAudioEnabled);
+  const [micEnabled, setMicEnabled] = useState(extCtx.mic ?? initialPrefs.micEnabled);
+  const [systemAudioEnabled, setSystemAudioEnabled] = useState(
+    extCtx.sysAudio ?? initialPrefs.systemAudioEnabled,
+  );
   const [webcamEnabled, setWebcamEnabled] = useState(false);
-  const [countdownEnabled, setCountdownEnabled] = useState(initialPrefs.countdownEnabled);
+  const [countdownEnabled, setCountdownEnabled] = useState(
+    extCtx.countdown ?? initialPrefs.countdownEnabled,
+  );
   const [previewOverlayOpen, setPreviewOverlayOpen] = useState(false);
   const [isDraggingFile, setIsDraggingFile] = useState(false);
 
@@ -182,7 +192,20 @@ export const RecorderView: React.FC<RecorderViewProps> = ({ onOpenProject }) => 
   const previewMicStreamRef = useRef<MediaStream | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const sourcesCountRef = useRef<number>(0);
+  const extTelemetryRef = useRef<ExtensionTelemetrySession | null>(null);
   const handleOverlayCommandRef = useRef<(cmd: OverlayCommand) => void>(() => {});
+
+  useEffect(() => {
+    if (!extCtx.isExtension || window.electronAPI) return undefined;
+    const session = createExtensionTelemetrySession(extCtx.targetTabId, (tick) => {
+      telemetryTickRef.current = tick;
+    });
+    extTelemetryRef.current = session;
+    return () => {
+      session.dispose();
+      extTelemetryRef.current = null;
+    };
+  }, [extCtx.isExtension, extCtx.targetTabId]);
 
   useEffect(() => {
     micEnabledRef.current = micEnabled;
@@ -535,6 +558,8 @@ export const RecorderView: React.FC<RecorderViewProps> = ({ onOpenProject }) => 
       if (window.electronAPI) {
         await window.electronAPI.stopTelemetry();
         await window.electronAPI.hideOverlay({ restoreMainWindow: true });
+      } else if (extTelemetryRef.current) {
+        extTelemetryRef.current.stop(0);
       }
     } finally {
       cleanupStreams();
@@ -571,13 +596,15 @@ export const RecorderView: React.FC<RecorderViewProps> = ({ onOpenProject }) => 
 
       const telemetryPromise: Promise<TelemetryData> = window.electronAPI
         ? window.electronAPI.stopTelemetry()
-        : Promise.resolve({
-            fps: 60,
-            durationMs: elapsed,
-            display: { width: window.screen.width, height: window.screen.height, scaleFactor: 1 },
-            cropRegion: activeCrop,
-            events: [],
-          });
+        : extTelemetryRef.current
+          ? Promise.resolve(extTelemetryRef.current.stop(elapsed, activeCrop))
+          : Promise.resolve({
+              fps: 60,
+              durationMs: elapsed,
+              display: { width: window.screen.width, height: window.screen.height, scaleFactor: 1 },
+              cropRegion: activeCrop,
+              events: [],
+            });
 
       await Promise.all([
         stopRecorderPromise(screenRecorderRef.current),
@@ -734,10 +761,11 @@ export const RecorderView: React.FC<RecorderViewProps> = ({ onOpenProject }) => 
         screenStream = await navigator.mediaDevices.getUserMedia(constraints);
       } else {
         // Pass `video: true` without strict frameRate so macOS ScreenCaptureKit ProMotion/Retina
-        // streams start immediately without constraint stalls.
+        // streams start immediately without constraint stalls. Exclude the Studio tab itself in browsers.
         screenStream = await navigator.mediaDevices.getDisplayMedia({
           video: true,
           audio: systemAudioEnabled,
+          ...(!window.electronAPI ? ({ selfBrowserSurface: 'exclude' } as DisplayMediaStreamOptions) : {}),
         });
       }
       activeStreamsRef.current.push(screenStream);
@@ -939,6 +967,10 @@ export const RecorderView: React.FC<RecorderViewProps> = ({ onOpenProject }) => 
             : selectedSource?.displayId;
         const res = await window.electronAPI.startTelemetry(targetDisplayId, activeCrop);
         if (res.warning) setWarning(res.warning);
+      } else if (extTelemetryRef.current) {
+        extTelemetryRef.current.start(Date.now(), {
+          focusTargetTab: extCtx.canTrackClicks && extCtx.mode === 'tab',
+        });
       }
 
       recordStartPerfRef.current = performance.now();
@@ -959,6 +991,7 @@ export const RecorderView: React.FC<RecorderViewProps> = ({ onOpenProject }) => 
         } else if (cmd === 'pause' && !isPausedRef.current) {
           isPausedRef.current = true;
           pauseStartedPerfRef.current = performance.now();
+          extTelemetryRef.current?.pause();
           if (screenRecorderRef.current?.state === 'recording') {
             screenRecorderRef.current.pause();
           }
@@ -968,7 +1001,9 @@ export const RecorderView: React.FC<RecorderViewProps> = ({ onOpenProject }) => 
         } else if (cmd === 'resume' && isPausedRef.current) {
           isPausedRef.current = false;
           if (pauseStartedPerfRef.current !== null) {
-            pausedDurationRef.current += performance.now() - pauseStartedPerfRef.current;
+            const delta = performance.now() - pauseStartedPerfRef.current;
+            pausedDurationRef.current += delta;
+            extTelemetryRef.current?.resume(delta);
             pauseStartedPerfRef.current = null;
           }
           if (screenRecorderRef.current?.state === 'paused') {
@@ -1577,21 +1612,56 @@ export const RecorderView: React.FC<RecorderViewProps> = ({ onOpenProject }) => 
               >
                 <span className="mb-3 inline-flex items-center gap-1.5 rounded-full border border-[#14f195]/35 bg-[#14f195]/12 px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-[#14f195]">
                   <Sparkles className="h-3 w-3" />
-                  100% Free · Zero Uploads · No Watermark
+                  {extCtx.isExtension
+                    ? extCtx.canTrackClicks
+                      ? 'Chrome Extension · DOM Auto-Zoom Active'
+                      : 'Chrome Extension · 100% Free & Offline'
+                    : '100% Free · Zero Uploads · No Watermark'}
                 </span>
                 <p className="text-lg font-bold tracking-tight text-white">
-                  Free Online Screen Studio &amp; Auto-Zoom Editor
+                  {extCtx.isExtension
+                    ? extCtx.canTrackClicks && extCtx.targetTabTitle
+                      ? `Ready to Record "${extCtx.targetTabTitle.slice(0, 48)}"`
+                      : 'ScreenCraft Browser Extension Studio'
+                    : 'Free Online Screen Studio & Auto-Zoom Editor'}
                 </p>
                 <p className="mt-1.5 max-w-xl text-xs leading-relaxed text-zinc-400">
-                  Drop any <span className="font-semibold text-zinc-200">MP4, WebM, or MOV</span>{' '}
-                  here to add Studio Backdrops, Zooms, Framed Slides &amp; Split Cuts — or start a
-                  browser screen capture below. Everything renders 100% locally via WebCodecs.
+                  {extCtx.isExtension && extCtx.canTrackClicks ? (
+                    <>
+                      Click{' '}
+                      <span className="font-semibold text-white">
+                        Record Tab with Auto-Zoom
+                      </span>{' '}
+                      below and pick that tab in Chrome&apos;s picker—every DOM click is captured
+                      at 60 Hz for automatic smooth zooms, with 100% local WebCodecs MP4 export.
+                    </>
+                  ) : (
+                    <>
+                      Drop any{' '}
+                      <span className="font-semibold text-zinc-200">MP4, WebM, or MOV</span> here
+                      to add Studio Backdrops, Zooms, Framed Slides &amp; Split Cuts — or start a
+                      browser screen capture below. Everything renders 100% locally via WebCodecs.
+                    </>
+                  )}
                 </p>
 
                 <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
+                  {extCtx.isExtension && (
+                    <button
+                      onClick={() => void startCapturePipeline()}
+                      className="flex items-center gap-2 rounded-full bg-gradient-to-r from-[#ff5e3a] to-[#ff8c1a] px-5 py-2.5 text-xs font-bold text-white shadow-[0_8px_24px_rgba(255,94,58,0.4)] transition active:scale-95 hover:brightness-110"
+                    >
+                      <CircleDot className="h-3.5 w-3.5" />
+                      {extCtx.canTrackClicks ? 'Record Tab with Auto-Zoom' : 'Start Browser Capture'}
+                    </button>
+                  )}
                   <button
                     onClick={() => fileInputRef.current?.click()}
-                    className="flex items-center gap-2 rounded-full bg-gradient-to-r from-[#ff5e3a] to-[#ff8c1a] px-5 py-2.5 text-xs font-bold text-white shadow-[0_8px_24px_rgba(255,94,58,0.35)] transition active:scale-95 hover:brightness-110"
+                    className={`flex items-center gap-2 rounded-full px-5 py-2.5 text-xs font-bold transition active:scale-95 ${
+                      extCtx.isExtension
+                        ? 'border border-white/15 bg-white/8 text-white hover:bg-white/15'
+                        : 'bg-gradient-to-r from-[#ff5e3a] to-[#ff8c1a] text-white shadow-[0_8px_24px_rgba(255,94,58,0.35)] hover:brightness-110'
+                    }`}
                   >
                     <Upload className="h-3.5 w-3.5" />
                     Drop or Choose Video (MP4 / WebM)

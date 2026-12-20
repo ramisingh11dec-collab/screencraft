@@ -72,9 +72,28 @@ jobs:
             release/*.AppImage
           if-no-files-found: error
 
+  extension:
+    name: Build Chrome / Edge Extension (MV3)
+    needs: verify
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build:extension
+      - name: Upload extension ZIP
+        uses: actions/upload-artifact@v4
+        with:
+          name: extension-mv3
+          path: release/ScreenCraft-Chrome-Edge-Extension-*.zip
+          if-no-files-found: error
+
   publish:
     name: Publish GitHub Release
-    needs: package
+    needs: [package, extension]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:
@@ -100,6 +119,7 @@ jobs:
             ### Quick Install Notes (Free Community Build — Ad-Hoc Signed)
             - **macOS:** Open the `.dmg` and drag **ScreenCraft.app** into **/Applications** (do not run directly from the mounted DMG), then **Right-click → Open** on first launch. Grant **Screen Recording** & **Accessibility** in *System Settings → Privacy & Security* and click **Quit & Relaunch** inside ScreenCraft.
             - **Windows:** Run the `.exe` installer. If Windows SmartScreen appears, click **More info → Run anyway**.
+            - **Chrome / Edge / Brave Extension:** Download `ScreenCraft-Chrome-Edge-Extension-*.zip`, unzip, open `chrome://extensions` (or `edge://extensions`), enable **Developer mode**, and click **Load unpacked** (or install from the Chrome Web Store / Edge Add-ons once approved).
             - **Linux (X11):** `chmod +x ScreenCraft-*.AppImage && ./ScreenCraft-*.AppImage`
           files: |
             artifacts/*.dmg

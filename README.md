@@ -24,10 +24,11 @@ No watermarks. No time limits. No subscriptions. Everything records, edits, and 
 
 ---
 
-## Try It Free (Zero Setup or Native Desktop)
+## Try It Free (Browser, Chrome/Edge Extension, or Native Desktop)
 
 1. **Instant Browser Studio (0-Install):** Open **[ramisingh11dec-collab.github.io/screencraft](https://ramisingh11dec-collab.github.io/screencraft/)**, drop any MP4/WebM/MOV or record your screen right in Chrome/Edge, add Studio Backdrops, Zooms, Slides & Splits, and export MP4 locally.
-2. **Native Desktop App (Mac / Windows / Linux):** Download the latest installer from **[GitHub Releases](https://github.com/ramisingh11dec-collab/screencraft/releases/latest)** for global 60 Hz mouse auto-zoom across every OS app, floating recording overlay HUD, custom area marquee dragger, menu bar tray (`⌘⇧2` / `Ctrl+Shift+2`), and local 4K disk streaming.
+2. **Chrome / Edge / Brave Extension (MV3 — Auto-Zoom on Any Tab):** Download **[ScreenCraft-Chrome-Edge-Extension-v0.1.0.zip](https://github.com/ramisingh11dec-collab/screencraft/releases/download/v0.1.0/ScreenCraft-Chrome-Edge-Extension-v0.1.0.zip)** (unzip → `chrome://extensions` or `edge://extensions` → enable **Developer mode** → **Load unpacked**). Tracks DOM clicks at 60 Hz inside your recorded tab for automatic smooth zooms with zero OS permissions! *(See [Privacy Policy](https://ramisingh11dec-collab.github.io/screencraft/privacy.html).)*
+3. **Native Desktop App (Mac / Windows / Linux):** Download the latest installer from **[GitHub Releases](https://github.com/ramisingh11dec-collab/screencraft/releases/latest)** for global 60 Hz mouse auto-zoom across every OS app, floating recording overlay HUD, custom area marquee dragger, menu bar tray (`⌘⇧2` / `Ctrl+Shift+2`), and local 4K disk streaming.
 
 ### Opening Free Community Builds (Ad-Hoc Signed)
 Because ScreenCraft is 100% free and open-source (MIT) without paid OS developer certificates yet:
@@ -64,6 +65,9 @@ npm run test:e2e
 
 # Package local desktop installer (.dmg / .exe / .AppImage)
 npm run package
+
+# Package Chrome / Edge MV3 browser extension ZIP
+npm run build:extension
 ```
 
 ## License

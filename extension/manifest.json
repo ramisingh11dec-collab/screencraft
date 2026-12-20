@@ -1,0 +1,31 @@
+{
+  "manifest_version": 3,
+  "name": "ScreenCraft — Free Auto-Zoom Screen Recorder & Studio",
+  "short_name": "ScreenCraft",
+  "version": "0.1.0",
+  "description": "100% free screen recorder & video editor with automatic click zoom, studio backdrops, multi-clip splits, framed slides, and local 4K MP4 export — no watermark.",
+  "icons": {
+    "16": "icons/icon-16.png",
+    "48": "icons/icon-48.png",
+    "128": "icons/icon-128.png"
+  },
+  "action": {
+    "default_title": "ScreenCraft — Free Auto-Zoom Screen Studio",
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "icons/icon-16.png",
+      "48": "icons/icon-48.png",
+      "128": "icons/icon-128.png"
+    }
+  },
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "permissions": [
+    "activeTab",
+    "scripting",
+    "storage",
+    "tabs"
+  ]
+}

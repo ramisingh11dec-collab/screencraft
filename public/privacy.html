@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Privacy Policy — ScreenCraft</title>
+    <style>
+      body {
+        margin: 0;
+        background: #0b0c10;
+        color: #e4e4e7;
+        font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Inter', system-ui, sans-serif;
+        line-height: 1.65;
+      }
+      .wrap {
+        max-width: 760px;
+        margin: 0 auto;
+        padding: 48px 24px 72px;
+      }
+      .badge {
+        display: inline-block;
+        padding: 4px 12px;
+        border-radius: 999px;
+        background: rgba(20, 241, 149, 0.12);
+        border: 1px solid rgba(20, 241, 149, 0.35);
+        color: #14f195;
+        font-size: 12px;
+        font-weight: 700;
+        letter-spacing: 0.05em;
+        text-transform: uppercase;
+      }
+      h1 {
+        color: #ffffff;
+        font-size: 34px;
+        margin: 14px 0 8px;
+        letter-spacing: -0.02em;
+      }
+      h2 {
+        color: #ffffff;
+        font-size: 19px;
+        margin: 30px 0 10px;
+      }
+      p,
+      li {
+        color: #a1a1aa;
+        font-size: 15px;
+      }
+      code {
+        background: rgba(255, 255, 255, 0.08);
+        color: #f4f4f5;
+        padding: 2px 6px;
+        border-radius: 6px;
+        font-size: 13px;
+      }
+      a {
+        color: #ff8c1a;
+      }
+      .card {
+        margin: 22px 0;
+        padding: 18px 20px;
+        border-radius: 16px;
+        border: 1px solid rgba(255, 255, 255, 0.1);
+        background: rgba(255, 255, 255, 0.03);
+      }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <span class="badge">100% Local · Zero Tracking</span>
+      <h1>ScreenCraft Privacy Policy</h1>
+      <p>Effective date: December 20, 2026</p>
+
+      <div class="card">
+        <p style="margin: 0; color: #f4f4f5;">
+          <strong>Short version:</strong> ScreenCraft does not collect, transmit, store, sell, or
+          share any of your recordings, cursor clicks, browsing history, audio, webcam video, or
+          personal data. Everything runs 100% locally on your device.
+        </p>
+      </div>
+
+      <h2>1. Data Collection</h2>
+      <p>
+        ScreenCraft (Web Studio, Chrome/Edge Browser Extension, and Desktop App) collects
+        <strong>zero</strong> personal data, zero telemetry, zero analytics, and zero crash
+        reports. There are no user accounts, no remote APIs, and no third-party tracking scripts.
+      </p>
+
+      <h2>2. Local Video &amp; Audio Processing</h2>
+      <p>
+        All screen captures, microphone narration, webcam overlays, click coordinates, and
+        H.264/VP9 video exports are processed strictly inside your local browser or desktop app
+        using WebCodecs and HTML5 Canvas. Exported MP4/WebM files are saved directly to your
+        computer and are never uploaded to any server.
+      </p>
+
+      <h2>3. Chrome / Edge Extension Permissions</h2>
+      <ul>
+        <li>
+          <code>activeTab</code>: Grants temporary access only to the currently open tab when you
+          explicitly click the ScreenCraft toolbar button to start recording that tab.
+        </li>
+        <li>
+          <code>scripting</code>: Injects a lightweight, read-only pointer &amp; click listener into
+          the active tab solely during an active recording session so ScreenCraft can automatically
+          zoom onto your clicks in the editor. Listeners are removed immediately when recording
+          stops.
+        </li>
+        <li>
+          <code>storage</code>: Stores your local recorder toggles (microphone, tab audio, and
+          countdown timer) in <code>chrome.storage.local</code> on your device.
+        </li>
+        <li>
+          <code>tabs</code>: Opens the local ScreenCraft Studio editor tab and focuses your target
+          tab when recording starts or finishes.
+        </li>
+      </ul>
+
+      <h2>4. Open-Source Transparency</h2>
+      <p>
+        ScreenCraft is MIT-licensed open-source software. You can inspect the complete source code
+        at
+        <a href="https://github.com/ramisingh11dec-collab/screencraft" target="_blank" rel="noreferrer"
+          >github.com/ramisingh11dec-collab/screencraft</a
+        >.
+      </p>
+
+      <h2>5. Contact</h2>
+      <p>
+        For privacy questions or issues, please open an issue on the
+        <a href="https://github.com/ramisingh11dec-collab/screencraft/issues" target="_blank" rel="noreferrer"
+          >ScreenCraft GitHub repository</a
+        >.
+      </p>
+    </div>
+  </body>
+</html>
