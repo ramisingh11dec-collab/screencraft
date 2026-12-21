@@ -87,6 +87,17 @@ async function main() {
   // 4. Copy manifest.json (synced to package.json version), popup.html, and icons
   const manifest = JSON.parse(fs.readFileSync(path.join(extSrcDir, 'manifest.json'), 'utf8'));
   manifest.version = version;
+
+  // Enforce Chrome Web Store & Microsoft Edge Add-ons strict manifest schema limits
+  if (manifest.name.length > 75) {
+    throw new Error(`manifest.name exceeds 75 chars (${manifest.name.length})`);
+  }
+  if (manifest.short_name && manifest.short_name.length > 12) {
+    throw new Error(`manifest.short_name exceeds 12 chars (${manifest.short_name.length})`);
+  }
+  if (manifest.description.length > 132) {
+    throw new Error(`manifest.description exceeds 132 chars (${manifest.description.length})`);
+  }
   fs.writeFileSync(
     path.join(extOutDir, 'manifest.json'),
     `${JSON.stringify(manifest, null, 2)}\n`,

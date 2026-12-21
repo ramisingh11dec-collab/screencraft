@@ -16,18 +16,19 @@ Use the exact copy, URLs, and assets below to publish **ScreenCraft** to BOTH st
   - `release/store-assets/screenshot-3-export.png`
 - **Small Promo Tile (`440×280`):**
   - `release/store-assets/promo-tile-440x280.png`
-- **Store Icon (`128×128`):**
+- **Store Icon (`128×128` for Chrome / `300×300` for Edge):**
   - `extension/icons/icon-128.png`
+  - `release/store-assets/edge-logo-300x300.png`
 
 ---
 
 ## 2. Store Listing Copy (SEO / ASO Optimized)
 
-**Name (≤ 75 chars):**
-`ScreenCraft — Free Auto-Zoom Screen Recorder & Studio`
+**Name (44 chars, ≤ 45 / 75 limit):**
+`ScreenCraft — Free Auto-Zoom Screen Recorder`
 
-**Summary / Short Description (≤ 132 chars):**
-`100% free screen recorder & video editor with automatic click zoom, studio backdrops, splits, slides & local 4K MP4 export.`
+**Summary / Short Description (128 chars, ≤ 132 limit):**
+`Free auto-zoom screen recorder & multi-clip editor with studio backdrops, framed slides, and local 4K MP4 export — no watermark.`
 
 **Category:**
 `Productivity` (or `Workflow & Planning`)
