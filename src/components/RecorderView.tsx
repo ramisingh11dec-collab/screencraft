@@ -1785,7 +1785,7 @@ export const RecorderView: React.FC<RecorderViewProps> = ({ onOpenProject }) => 
                   <a
                     href={
                       (import.meta.env.VITE_RELEASES_URL as string | undefined) ||
-                      'https://github.com/ramisingh11dec-collab/screencraft/releases/latest'
+                      'https://github.com/toolcraft-labs/screencraft/releases/latest'
                     }
                     target="_blank"
                     rel="noreferrer"

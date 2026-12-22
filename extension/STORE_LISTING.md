@@ -56,7 +56,7 @@ KEY FEATURES
 • No account or login required
 • Zero cloud uploads — video never leaves your device
 • Zero analytics or tracking scripts
-• Full open-source code: https://github.com/ramisingh11dec-collab/screencraft
+• Full open-source code: https://github.com/toolcraft-labs/screencraft
 
 Want OS-wide auto-zoom across desktop apps like VS Code, Figma, and Terminal? Download the free companion Desktop App (macOS, Windows, Linux) directly from GitHub Releases.
 ```
@@ -66,11 +66,11 @@ Want OS-wide auto-zoom across desktop apps like VS Code, Figma, and Terminal? Do
 ## 3. Required Privacy & Permission Justifications (Chrome Web Store & Edge Partner Center Forms)
 
 - **Homepage URL:**
-  `https://ramisingh11dec-collab.github.io/screencraft/`
+  `https://toolcraft-labs.github.io/screencraft/`
 - **Support URL:**
-  `https://github.com/ramisingh11dec-collab/screencraft/issues`
+  `https://github.com/toolcraft-labs/screencraft/issues`
 - **Privacy Policy URL (Live):**
-  `https://ramisingh11dec-collab.github.io/screencraft/privacy.html`
+  `https://toolcraft-labs.github.io/screencraft/privacy.html`
 
 - **Single Purpose Description:**
   `ScreenCraft records browser tabs or screens locally with an in-page floating toolbar (live drawing, 1-click privacy blur, cursor spotlight, and automatic click zoom), edits recordings in a local Studio, and exports MP4, WebM, or Animated GIF files directly on the user's device.`
