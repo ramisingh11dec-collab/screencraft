@@ -50,7 +50,10 @@ type CursorFxMode = 'ripples' | 'halo' | 'spotlight' | 'off';
   let textInputEl: HTMLInputElement | null = null;
   let webcamBubbleEl: HTMLDivElement | null = null;
   let webcamStream: MediaStream | null = null;
+  let webcamMounting = false;
+  let webcamMountToken = 0;
   let webcamDeviceId: string | undefined;
+  let teardownToastTimer: ReturnType<typeof setTimeout> | null = null;
   let webcamShape: 'circle' | 'rounded' = 'circle';
   let webcamMirrored = true;
   let webcamSizeIdx = 1; // 0 = 116px, 1 = 152px, 2 = 204px
@@ -63,6 +66,7 @@ type CursorFxMode = 'ripples' | 'halo' | 'spotlight' | 'off';
   let blurMode = false;
   let cursorFx: CursorFxMode = 'ripples';
   let autoHide = false;
+  let sessionAlive = false;
   let recording = false;
   let paused = false;
   let micEnabled = true;
@@ -299,8 +303,8 @@ type CursorFxMode = 'ripples' | 'halo' | 'spotlight' | 'off';
 
     const camBtn = q('[data-cmd="cam-toggle"]');
     if (camBtn) {
-      camBtn.dataset.active = webcamBubbleEl ? '1' : '0';
-      camBtn.title = webcamBubbleEl ? 'Hide Camera Bubble' : 'Show Camera Bubble';
+      camBtn.dataset.active = webcamBubbleEl || webcamMounting ? '1' : '0';
+      camBtn.title = webcamBubbleEl || webcamMounting ? 'Hide Camera Bubble' : 'Show Camera Bubble';
     }
 
     const hideBtn = q('[data-cmd="autohide"]');
@@ -362,17 +366,31 @@ type CursorFxMode = 'ripples' | 'halo' | 'spotlight' | 'off';
   };
 
   const mountWebcamBubble = async (): Promise<void> => {
-    if (!shadow || webcamBubbleEl) return;
+    if (!shadow || webcamBubbleEl || webcamMounting) return;
+    webcamMounting = true;
+    const token = ++webcamMountToken;
     try {
-      webcamStream = await navigator.mediaDevices.getUserMedia({
+      const stream = await navigator.mediaDevices.getUserMedia({
         video: {
-          width: 480,
-          height: 480,
-          frameRate: 30,
+          width: { ideal: 480 },
+          height: { ideal: 480 },
+          frameRate: { ideal: 30 },
           ...(webcamDeviceId ? { deviceId: { ideal: webcamDeviceId } } : {}),
         },
         audio: false,
       });
+
+      // Abort & release camera if canceled, unmounted, or superseded while awaiting permission/hardware
+      if (token !== webcamMountToken || !shadow || !sessionAlive) {
+        stream.getTracks().forEach((t) => t.stop());
+        return;
+      }
+
+      // Guarantee single webcam bubble in DOM (never duplicate!)
+      shadow.querySelectorAll('.sc-webcam').forEach((node) => node.remove());
+      webcamStream?.getTracks().forEach((t) => t.stop());
+      webcamStream = stream;
+
       const bubble = document.createElement('div');
       bubble.className = 'sc-webcam';
       bubble.innerHTML = `
@@ -385,7 +403,11 @@ type CursorFxMode = 'ripples' | 'halo' | 'spotlight' | 'off';
         </div>
       `;
       const vid = bubble.querySelector('video')!;
-      vid.srcObject = webcamStream;
+      vid.muted = true;
+      vid.playsInline = true;
+      vid.srcObject = stream;
+      void vid.play().catch(() => {});
+
       bubble.querySelector('.sc-webcam-controls')!.addEventListener('click', (e) => {
         e.stopPropagation();
         const btn = (e.target as HTMLElement)?.closest<HTMLElement>('[data-cam-act]');
@@ -407,15 +429,24 @@ type CursorFxMode = 'ripples' | 'halo' | 'spotlight' | 'off';
       makeDraggable(bubble);
       updateToolbarUi();
     } catch {
-      showToast('Camera unavailable — allow Camera access in browser settings');
+      if (token === webcamMountToken) {
+        showToast('Camera unavailable — allow Camera access in browser settings');
+      }
+    } finally {
+      if (token === webcamMountToken) {
+        webcamMounting = false;
+      }
     }
   };
 
   const unmountWebcamBubble = (): void => {
+    webcamMountToken += 1;
+    webcamMounting = false;
     webcamStream?.getTracks().forEach((t) => t.stop());
     webcamStream = null;
     webcamBubbleEl?.remove();
     webcamBubbleEl = null;
+    shadow?.querySelectorAll('.sc-webcam').forEach((node) => node.remove());
   };
 
   const makeDraggable = (el: HTMLElement, handle?: HTMLElement): void => {
@@ -463,6 +494,10 @@ type CursorFxMode = 'ripples' | 'halo' | 'spotlight' | 'off';
   };
 
   const mountOverlayHost = (): void => {
+    if (teardownToastTimer) {
+      clearTimeout(teardownToastTimer);
+      teardownToastTimer = null;
+    }
     if (hostEl && document.contains(hostEl)) return;
     ensureBlurStylesheet();
 
@@ -609,8 +644,8 @@ type CursorFxMode = 'ripples' | 'halo' | 'spotlight' | 'off';
       }
       .sc-webcam video { width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); }
       .sc-webcam-controls {
-        position: absolute; inset: auto 0 6px 0; display: flex; justify-content: center; gap: 4px;
-        opacity: 0; transition: opacity 0.15s ease;
+        position: absolute; inset: auto 0 8px 0; display: flex; justify-content: center; gap: 4px;
+        opacity: 0.45; transition: opacity 0.15s ease;
       }
       .sc-webcam:hover .sc-webcam-controls { opacity: 1; }
       .sc-webcam-controls button {
@@ -859,11 +894,12 @@ type CursorFxMode = 'ripples' | 'halo' | 'spotlight' | 'off';
         );
         updateToolbarUi();
       } else if (cmd === 'cam-toggle') {
-        if (webcamBubbleEl) {
+        if (webcamBubbleEl || webcamMounting) {
           unmountWebcamBubble();
           updateToolbarUi();
         } else {
           void mountWebcamBubble();
+          updateToolbarUi();
         }
       } else if (cmd === 'autohide') {
         autoHide = !autoHide;
@@ -1158,10 +1194,12 @@ type CursorFxMode = 'ripples' | 'halo' | 'spotlight' | 'off';
   };
 
   const startCountdown = (seconds: number, opts?: { webcamEnabled?: boolean; camDeviceId?: string }): void => {
+    sessionAlive = true;
     webcamDeviceId = opts?.camDeviceId;
     mountOverlayHost();
     attachGlobalListeners();
     if (opts?.webcamEnabled) void mountWebcamBubble();
+    else unmountWebcamBubble();
     if (!countdownEl) return;
     let left = Math.max(1, seconds);
     const numEl = countdownEl.querySelector('.sc-countdown-num')!;
@@ -1197,6 +1235,7 @@ type CursorFxMode = 'ripples' | 'halo' | 'spotlight' | 'off';
     warning?: string;
     showDock?: boolean;
   }): void => {
+    sessionAlive = true;
     webcamDeviceId = opts?.camDeviceId;
     mountOverlayHost();
     attachGlobalListeners();
@@ -1241,6 +1280,7 @@ type CursorFxMode = 'ripples' | 'halo' | 'spotlight' | 'off';
   };
 
   const teardownOverlay = (toastMsg?: string): void => {
+    sessionAlive = false;
     recording = false;
     paused = false;
     blurMode = false;
@@ -1267,7 +1307,9 @@ type CursorFxMode = 'ripples' | 'halo' | 'spotlight' | 'off';
       if (countdownEl) countdownEl.style.display = 'none';
       showToast(toastMsg);
       const ref = hostEl;
-      setTimeout(() => {
+      if (teardownToastTimer) clearTimeout(teardownToastTimer);
+      teardownToastTimer = setTimeout(() => {
+        teardownToastTimer = null;
         if (hostEl === ref && !recording) {
           ref.remove();
           hostEl = null;

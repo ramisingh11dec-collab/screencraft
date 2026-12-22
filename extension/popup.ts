@@ -185,7 +185,6 @@ async function initPopup(): Promise<void> {
   });
   modeCameraBtn.addEventListener('click', () => {
     prefs.mode = 'camera';
-    prefs.webcamEnabled = true;
     syncUi();
     void savePrefs(prefs);
   });

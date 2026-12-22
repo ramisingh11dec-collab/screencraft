@@ -1117,12 +1117,47 @@ async function runSuite() {
       const api = window.__screencraftOverlaySuiteV2;
       if (!api) throw new Error('__screencraftOverlaySuiteV2 not attached');
 
-      api.beginRecordingSession({ micEnabled: true, pushToTalk: false, webcamEnabled: false, showDock: true });
-      await new Promise(r => setTimeout(r, 150));
+      // Regression check: concurrent startCountdown + beginRecordingSession with slow getUserMedia
+      // must NEVER create duplicate webcam bubbles!
+      let stoppedTracks = 0;
+      const origGUM = navigator.mediaDevices?.getUserMedia?.bind(navigator.mediaDevices);
+      Object.defineProperty(navigator, 'mediaDevices', {
+        configurable: true,
+        value: {
+          getUserMedia: () => new Promise((resolve) => {
+            setTimeout(() => {
+              const fakeCanvas = document.createElement('canvas');
+              fakeCanvas.width = 64; fakeCanvas.height = 64;
+              const s = fakeCanvas.captureStream(5);
+              s.getTracks().forEach((t) => {
+                const origStop = t.stop.bind(t);
+                t.stop = () => { stoppedTracks += 1; origStop(); };
+              });
+              resolve(s);
+            }, 140);
+          }),
+        },
+      });
+
+      api.startCountdown(2, { webcamEnabled: true });
+      api.beginRecordingSession({ micEnabled: true, pushToTalk: false, webcamEnabled: true, showDock: true });
+      await new Promise(r => setTimeout(r, 260));
 
       const host = document.getElementById('screencraft-studio-overlay-host');
       const shadow = host?.shadowRoot;
       if (!host || !shadow) throw new Error('Shadow DOM overlay host missing');
+
+      const webcamCountDuringRec = shadow.querySelectorAll('.sc-webcam').length;
+      // Turn webcam off via dock toggle and verify 0 bubbles & tracks stopped
+      shadow.querySelector('[data-cmd="cam-toggle"]').click();
+      await new Promise(r => setTimeout(r, 50));
+      const webcamCountAfterToggleOff = shadow.querySelectorAll('.sc-webcam').length;
+      if (origGUM) {
+        Object.defineProperty(navigator, 'mediaDevices', {
+          configurable: true,
+          value: { getUserMedia: origGUM },
+        });
+      }
 
       const dockVisible = shadow.querySelector('.sc-dock-wrap')?.classList.contains('visible');
 
@@ -1199,6 +1234,9 @@ async function runSuite() {
 
       return {
         dockVisible,
+        webcamCountDuringRec,
+        webcamCountAfterToggleOff,
+        stoppedTracks,
         clickTelemetryCount,
         emailBlurred,
         emailFilter,
@@ -1221,6 +1259,10 @@ async function runSuite() {
     extWin.close();
 
     assert(suiteResult.dockVisible, 'Shadow-DOM floating dock did not become visible');
+    assert(
+      suiteResult.webcamCountDuringRec === 1 && suiteResult.webcamCountAfterToggleOff === 0 && suiteResult.stoppedTracks >= 1,
+      `Duplicate or leaked webcam bubble regression: ${JSON.stringify({ during: suiteResult.webcamCountDuringRec, after: suiteResult.webcamCountAfterToggleOff, stopped: suiteResult.stoppedTracks })}`,
+    );
     assert(suiteResult.clickTelemetryCount === 1, `Expected exactly 1 webpage click telemetry event (dock clicks excluded), got ${suiteResult.clickTelemetryCount}`);
     assert(
       suiteResult.emailBlurred && suiteResult.keyBlurred && suiteResult.blurredCountMid === 2 && suiteResult.emailFilter.includes('blur'),
