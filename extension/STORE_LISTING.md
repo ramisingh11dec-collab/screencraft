@@ -9,9 +9,10 @@ Use the exact copy, URLs, and assets below to publish **ScreenCraft** to BOTH st
 ## 1. Upload Package & Visual Assets
 
 - **Extension ZIP (same file for Chrome & Edge):**
-  `release/ScreenCraft-Chrome-Edge-Extension-v0.1.0.zip`
-- **Screenshots (`1280×800`, upload all 3):**
+  `release/ScreenCraft-Chrome-Edge-Extension-v0.2.0.zip`
+- **Screenshots (`1280×800`, upload all 4):**
   - `release/store-assets/screenshot-1-autozoom.png`
+  - `release/store-assets/screenshot-4-overlay.png`
   - `release/store-assets/screenshot-2-timeline.png`
   - `release/store-assets/screenshot-3-export.png`
 - **Small Promo Tile (`440×280`):**
@@ -28,7 +29,7 @@ Use the exact copy, URLs, and assets below to publish **ScreenCraft** to BOTH st
 `ScreenCraft — Free Auto-Zoom Screen Recorder`
 
 **Summary / Short Description (128 chars, ≤ 132 limit):**
-`Free auto-zoom screen recorder & multi-clip editor with studio backdrops, framed slides, and local 4K MP4 export — no watermark.`
+`Free auto-zoom screen recorder & editor with live draw, privacy blur, cursor spotlight, backdrops & local 4K MP4/GIF export.`
 
 **Category:**
 `Productivity` (or `Workflow & Planning`)
@@ -38,17 +39,18 @@ Use the exact copy, URLs, and assets below to publish **ScreenCraft** to BOTH st
 
 **Detailed Description (copy-paste):**
 ```text
-Record crisp product demos, tutorials, and bug walkthroughs with automatic smooth zoom — 100% free, zero watermarks, zero time limits, and 100% offline.
+Record crisp product demos, tutorials, and bug walkthroughs with 1-click tab recording, live annotations, 1-click privacy blur, and automatic smooth zoom — 100% free, zero watermarks, zero time limits, and 100% offline.
 
-ScreenCraft brings Screen Studio-style auto-zoom and a magnetic multi-clip video editor straight into Chrome and Edge. Everything runs locally on your machine using hardware-accelerated WebCodecs, with zero uploads and zero accounts required.
+ScreenCraft combines Screenity-grade in-page recording controls with a Screen Studio-style auto-zoom & magnetic multi-clip video editor straight inside Chrome and Edge. Everything runs locally on your machine using hardware-accelerated WebCodecs — zero uploads and zero accounts required.
 
 KEY FEATURES
-• Automatic Click Auto-Zoom: Captures your DOM clicks at 60 Hz inside the recorded tab and automatically generates smooth 2.0× zoom glides and cursor ripples — fully editable after recording.
-• Studio Backdrops & Framing: Instantly wrap your recording in polished gradients (Solar Ember, Studio Cyan, Violet Dusk, Brushed Carbon) with rounded window frames and shadows.
-• Magnetic Multi-Clip Timeline: Split clips (S), drag-and-drop reorder, append external MP4/WebM clips, trim edges, and adjust per-clip playback speed or mute.
-• Framed Studio Slides: Insert Title, Chapter, or Clean slides that automatically match your recording's backdrop and rounded card aesthetic.
-• Fast Local 1080p & 4K MP4 Export: Powered by WebCodecs + Mediabunny — exports crisp 60 FPS H.264 MP4 or VP9 WebM directly to disk with zero watermarks and zero server wait times.
-• Built-in Interactive Demo & MP4 Drop-In: Drop any existing MP4/WebM video into ScreenCraft to add backdrops, zooms, splits, and slides instantly.
+• 1-Click Zero-Tab-Switch Tab Capture: Start recording directly on your current page with an on-page 3-2-1 countdown and a sleek draggable frosted-glass control dock (Pause, Resume, Restart, Discard, Finish, Mic Mute, Push-to-Talk via Alt, and Auto-Hide).
+• Live In-Page Drawing & Laser Pointer: Annotate live webpages while recording using Pen, Highlighter, Auto-Fade Laser Pointer, Arrow, and Box tools in 5 colors with Undo & Clear.
+• 1-Click Live Privacy Blur: Hover and click any sensitive element on a webpage (emails, API keys, billing numbers, names) to blur it live while scrolling — automatically restored when recording stops.
+• Live Cursor FX & Optional Webcam Bubble: Cycle between Click Ripples, Highlight Halo, and Focus Spotlight vignette, plus an optional draggable circular webcam bubble right on the page.
+• Automatic Click Auto-Zoom: Captures your DOM clicks at 60 Hz during recording and automatically generates smooth 2.0× zoom glides — fully editable after recording.
+• Studio Backdrops, Magnetic Multi-Clip Timeline & Slides: Wrap recordings in polished gradients with rounded frames, split clips (S), drag-and-drop reorder, append MP4/WebM clips, and insert framed Title/Chapter slides.
+• Local 4K MP4, WebM & Animated GIF Export: Powered by WebCodecs + Mediabunny — export crisp 60 FPS H.264 MP4, VP9 WebM, or compact Animated GIFs for GitHub PRs, Slack, and Notion with zero watermarks.
 
 100% PRIVATE & OPEN SOURCE (MIT)
 • No account or login required
@@ -61,7 +63,7 @@ Want OS-wide auto-zoom across desktop apps like VS Code, Figma, and Terminal? Do
 
 ---
 
-## 3. Required Privacy & Permission Justifications (Chrome Web Store Review Form)
+## 3. Required Privacy & Permission Justifications (Chrome Web Store & Edge Partner Center Forms)
 
 - **Homepage URL:**
   `https://ramisingh11dec-collab.github.io/screencraft/`
@@ -71,12 +73,14 @@ Want OS-wide auto-zoom across desktop apps like VS Code, Figma, and Terminal? Do
   `https://ramisingh11dec-collab.github.io/screencraft/privacy.html`
 
 - **Single Purpose Description:**
-  `ScreenCraft records browser tabs or screens locally, tracks user click coordinates on the active tab during recording to generate automatic smooth zoom effects, and exports edited MP4/WebM videos locally on the user's device.`
+  `ScreenCraft records browser tabs or screens locally with an in-page floating toolbar (live drawing, 1-click privacy blur, cursor spotlight, and automatic click zoom), edits recordings in a local Studio, and exports MP4, WebM, or Animated GIF files directly on the user's device.`
 
 - **Permission Justifications:**
-  - **`activeTab`**: `Used only when the user explicitly clicks the ScreenCraft toolbar button to start recording the current tab, granting temporary access to inject the click-coordinate tracker for automatic zoom.`
-  - **`scripting`**: `Used to inject a lightweight read-only pointer/click listener (content-telemetry.js) into the active tab solely during an active recording session so ScreenCraft can cluster clicks into editable auto-zoom blocks.`
-  - **`storage`**: `Used exclusively to persist the user's local recorder preferences (microphone, tab audio, and countdown toggles) in chrome.storage.local.`
-  - **`tabs`**: `Used to open the local ScreenCraft Studio editor page (index.html), read the active tab's title/URL to display in the popup, and switch focus cleanly when recording starts and stops.`
+  - **`activeTab`**: `Used only when the user explicitly clicks the ScreenCraft toolbar button to start recording the current tab, granting temporary access to capture that tab and display the in-page floating recording toolbar.`
+  - **`tabCapture`**: `Used solely when the user clicks Start Recording in the popup to obtain a local MediaStream of the active browser tab (with optional tab audio), enabling smooth 1-click tab recording without switching tabs.`
+  - **`offscreen`**: `Used to host a temporary local MV3 offscreen document (offscreen.html) that runs MediaRecorder and mixes optional microphone + tab audio locally while the popup is closed during an active tab recording. Closed immediately when recording stops.`
+  - **`scripting`**: `Used to inject the isolated Shadow-DOM in-page recording toolbar (content-studio-overlay.js) and click-coordinate auto-zoom tracker solely into the active tab during recording so users can draw, blur sensitive elements, use cursor spotlight, and capture auto-zoom clicks. Everything is removed immediately when recording stops.`
+  - **`storage`**: `Used exclusively to persist the user's local recorder preferences (microphone device, tab audio, camera bubble, countdown, and Push-to-Talk toggles) in chrome.storage.local.`
+  - **`tabs`**: `Used to read the active tab's title/URL for display in the popup and to open the local ScreenCraft Studio editor tab (index.html) when a recording completes.`
   - **Remote code (`Are you using remote code?`)**: Select **No, I am not using remote code.**
   - **Data Usage disclosures**: Check **None — this extension does not collect or transmit any user data.**

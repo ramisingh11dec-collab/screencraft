@@ -34,6 +34,7 @@ import type {
 } from '@shared/types';
 import { createSyntheticDemoProject } from '@/engine/demoProject';
 import {
+  consumeStoredExtensionRecording,
   createExtensionTelemetrySession,
   parseExtensionLaunchContext,
   type ExtensionTelemetrySession,
@@ -59,8 +60,16 @@ function readRecorderPrefs(): {
   micEnabled: boolean;
   systemAudioEnabled: boolean;
   countdownEnabled: boolean;
+  micDeviceId: string;
+  camDeviceId: string;
 } {
-  const defaults = { micEnabled: true, systemAudioEnabled: false, countdownEnabled: true };
+  const defaults = {
+    micEnabled: true,
+    systemAudioEnabled: false,
+    countdownEnabled: true,
+    micDeviceId: '',
+    camDeviceId: '',
+  };
   try {
     if (typeof window === 'undefined' || !window.localStorage) return defaults;
     const raw = window.localStorage.getItem(RECORDER_PREFS_KEY);
@@ -70,6 +79,8 @@ function readRecorderPrefs(): {
       micEnabled: parsed.micEnabled ?? defaults.micEnabled,
       systemAudioEnabled: parsed.systemAudioEnabled ?? defaults.systemAudioEnabled,
       countdownEnabled: parsed.countdownEnabled ?? defaults.countdownEnabled,
+      micDeviceId: typeof parsed.micDeviceId === 'string' ? parsed.micDeviceId : '',
+      camDeviceId: typeof parsed.camDeviceId === 'string' ? parsed.camDeviceId : '',
     };
   } catch {
     return defaults;
@@ -151,6 +162,13 @@ export const RecorderView: React.FC<RecorderViewProps> = ({ onOpenProject }) => 
   const [countdownEnabled, setCountdownEnabled] = useState(
     extCtx.countdown ?? initialPrefs.countdownEnabled,
   );
+  const [micDevices, setMicDevices] = useState<MediaDeviceInfo[]>([]);
+  const [camDevices, setCamDevices] = useState<MediaDeviceInfo[]>([]);
+  const [selectedMicId, setSelectedMicId] = useState<string>(initialPrefs.micDeviceId);
+  const [selectedCamId, setSelectedCamId] = useState<string>(initialPrefs.camDeviceId);
+  const [hydratingExtRecording, setHydratingExtRecording] = useState<boolean>(
+    Boolean(extCtx.isExtension && extCtx.recordingId && !isElectron),
+  );
   const [previewOverlayOpen, setPreviewOverlayOpen] = useState(false);
   const [isDraggingFile, setIsDraggingFile] = useState(false);
 
@@ -207,17 +225,80 @@ export const RecorderView: React.FC<RecorderViewProps> = ({ onOpenProject }) => 
     };
   }, [extCtx.isExtension, extCtx.targetTabId]);
 
+  // Auto-open completed 1-click extension tab recording stored in local IndexedDB
+  useEffect(() => {
+    if (!extCtx.isExtension || !extCtx.recordingId || window.electronAPI) return undefined;
+    let cancelled = false;
+    setHydratingExtRecording(true);
+    consumeStoredExtensionRecording(extCtx.recordingId)
+      .then((loaded) => {
+        if (cancelled) return;
+        if (loaded) {
+          try {
+            const url = new URL(window.location.href);
+            url.searchParams.delete('recordingId');
+            window.history.replaceState({}, '', url.toString());
+          } catch {
+            // Ignore URL rewrite errors
+          }
+          onOpenProject(loaded);
+        } else {
+          setHydratingExtRecording(false);
+          setWarning('Previous tab capture was already opened or cleared. Start a new recording anytime.');
+        }
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        setHydratingExtRecording(false);
+        setError(err instanceof Error ? err.message : 'Unable to load extension recording.');
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [extCtx.isExtension, extCtx.recordingId, onOpenProject]);
+
+  // Enumerate local microphone & camera devices for clean picker dropdowns
+  const refreshMediaDevices = useCallback(async () => {
+    if (!navigator.mediaDevices?.enumerateDevices) return;
+    try {
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      const mics = devices.filter((d) => d.kind === 'audioinput' && d.deviceId);
+      const cams = devices.filter((d) => d.kind === 'videoinput' && d.deviceId);
+      setMicDevices(mics);
+      setCamDevices(cams);
+      setSelectedMicId((curr) => (curr && mics.some((m) => m.deviceId === curr) ? curr : ''));
+      setSelectedCamId((curr) => (curr && cams.some((c) => c.deviceId === curr) ? curr : ''));
+    } catch {
+      // Ignore device enumeration errors
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshMediaDevices();
+    const md = navigator.mediaDevices;
+    if (!md?.addEventListener) return undefined;
+    const onChange = () => void refreshMediaDevices();
+    md.addEventListener('devicechange', onChange);
+    return () => md.removeEventListener('devicechange', onChange);
+  }, [refreshMediaDevices]);
+
   useEffect(() => {
     micEnabledRef.current = micEnabled;
     try {
       window.localStorage.setItem(
         RECORDER_PREFS_KEY,
-        JSON.stringify({ micEnabled, systemAudioEnabled, countdownEnabled }),
+        JSON.stringify({
+          micEnabled,
+          systemAudioEnabled,
+          countdownEnabled,
+          micDeviceId: selectedMicId,
+          camDeviceId: selectedCamId,
+        }),
       );
     } catch {
       // Ignore storage failures
     }
-  }, [micEnabled, systemAudioEnabled, countdownEnabled]);
+  }, [micEnabled, systemAudioEnabled, countdownEnabled, selectedMicId, selectedCamId]);
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -346,7 +427,15 @@ export const RecorderView: React.FC<RecorderViewProps> = ({ onOpenProject }) => 
     }
 
     navigator.mediaDevices
-      ?.getUserMedia({ video: { width: 480, height: 480, frameRate: 30 }, audio: false })
+      ?.getUserMedia({
+        video: {
+          width: 480,
+          height: 480,
+          frameRate: 30,
+          ...(selectedCamId ? { deviceId: { ideal: selectedCamId } } : {}),
+        },
+        audio: false,
+      })
       .then((stream) => {
         if (!active) {
           stream.getTracks().forEach((t) => t.stop());
@@ -356,9 +445,10 @@ export const RecorderView: React.FC<RecorderViewProps> = ({ onOpenProject }) => 
         if (webcamPreviewVideoRef.current) {
           webcamPreviewVideoRef.current.srcObject = stream;
         }
+        void refreshMediaDevices();
       })
       .catch(() => {
-        if (active) setWarning('Camera preview unavailable — check macOS Camera permission.');
+        if (active) setWarning('Camera preview unavailable — check Camera permission.');
       });
 
     return () => {
@@ -366,7 +456,7 @@ export const RecorderView: React.FC<RecorderViewProps> = ({ onOpenProject }) => 
       previewWebcamStreamRef.current?.getTracks().forEach((t) => t.stop());
       previewWebcamStreamRef.current = null;
     };
-  }, [webcamEnabled, overlayState]);
+  }, [webcamEnabled, overlayState, selectedCamId, refreshMediaDevices]);
 
   // Live mic level meter preview before recording (and during recording)
   const attachMicMeter = useCallback((stream: MediaStream) => {
@@ -417,7 +507,14 @@ export const RecorderView: React.FC<RecorderViewProps> = ({ onOpenProject }) => 
     }
 
     navigator.mediaDevices
-      ?.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true }, video: false })
+      ?.getUserMedia({
+        audio: {
+          echoCancellation: true,
+          noiseSuppression: true,
+          ...(selectedMicId ? { deviceId: { ideal: selectedMicId } } : {}),
+        },
+        video: false,
+      })
       .then((stream) => {
         if (!active) {
           stream.getTracks().forEach((t) => t.stop());
@@ -425,6 +522,7 @@ export const RecorderView: React.FC<RecorderViewProps> = ({ onOpenProject }) => 
         }
         previewMicStreamRef.current = stream;
         stopMeter = attachMicMeter(stream);
+        void refreshMediaDevices();
       })
       .catch(() => {
         // Silent if mic denied during preview
@@ -436,7 +534,7 @@ export const RecorderView: React.FC<RecorderViewProps> = ({ onOpenProject }) => 
       previewMicStreamRef.current?.getTracks().forEach((t) => t.stop());
       previewMicStreamRef.current = null;
     };
-  }, [micEnabled, overlayState, attachMicMeter]);
+  }, [micEnabled, overlayState, attachMicMeter, selectedMicId, refreshMediaDevices]);
 
   useEffect(() => {
     void refreshPermissionsAndSources();
@@ -789,6 +887,7 @@ export const RecorderView: React.FC<RecorderViewProps> = ({ onOpenProject }) => 
               echoCancellation: true,
               noiseSuppression: true,
               autoGainControl: true,
+              ...(selectedMicId ? { deviceId: { ideal: selectedMicId } } : {}),
             },
             video: false,
           });
@@ -809,7 +908,12 @@ export const RecorderView: React.FC<RecorderViewProps> = ({ onOpenProject }) => 
       if (webcamEnabled) {
         try {
           webcamStream = await navigator.mediaDevices.getUserMedia({
-            video: { width: 720, height: 720, frameRate: 30 },
+            video: {
+              width: 720,
+              height: 720,
+              frameRate: 30,
+              ...(selectedCamId ? { deviceId: { ideal: selectedCamId } } : {}),
+            },
             audio: false,
           });
           activeStreamsRef.current.push(webcamStream);
@@ -1697,35 +1801,56 @@ export const RecorderView: React.FC<RecorderViewProps> = ({ onOpenProject }) => 
           {/* Step B: Tactile Studio Control Dock */}
           <div className="studio-card mt-5 rounded-3xl p-4">
             <div className="flex flex-wrap items-center justify-between gap-4">
-              {/* Input Device Pills with live tactile meters */}
+              {/* Input Device Pills with live tactile meters & clean device pickers */}
               <div className="flex flex-wrap items-center gap-2.5">
-                {/* Mic pill + live equalizer */}
-                <button
-                  onClick={() => setMicEnabled((v) => !v)}
-                  className={`flex items-center gap-2.5 rounded-2xl border px-3.5 py-2.5 text-xs font-medium transition active:scale-95 ${
+                {/* Mic pill + live equalizer + optional device selector */}
+                <div
+                  className={`flex items-center rounded-2xl border transition ${
                     micEnabled
                       ? 'border-[#14f195]/40 bg-[#14f195]/10 text-white'
                       : 'border-white/8 bg-black/40 text-zinc-400 hover:border-white/15 hover:text-zinc-200'
                   }`}
                 >
-                  {micEnabled ? (
-                    <Mic className="h-4 w-4 text-[#14f195]" />
-                  ) : (
-                    <MicOff className="h-4 w-4" />
-                  )}
-                  <span>{micEnabled ? 'Mic Live' : 'Mic Off'}</span>
-                  {micEnabled && (
-                    <span className="flex h-3.5 items-end gap-[2px]">
-                      {[0.45, 0.9, 1, 0.65].map((m, i) => (
-                        <span
-                          key={i}
-                          style={{ height: `${Math.max(22, Math.round(micPreviewLevel * m * 100))}%` }}
-                          className="w-[2.5px] rounded-full bg-[#14f195] transition-all duration-75"
-                        />
+                  <button
+                    onClick={() => setMicEnabled((v) => !v)}
+                    className="flex items-center gap-2.5 px-3.5 py-2.5 text-xs font-medium transition active:scale-95"
+                  >
+                    {micEnabled ? (
+                      <Mic className="h-4 w-4 text-[#14f195]" />
+                    ) : (
+                      <MicOff className="h-4 w-4" />
+                    )}
+                    <span>{micEnabled ? 'Mic Live' : 'Mic Off'}</span>
+                    {micEnabled && (
+                      <span className="flex h-3.5 items-end gap-[2px]">
+                        {[0.45, 0.9, 1, 0.65].map((m, i) => (
+                          <span
+                            key={i}
+                            style={{ height: `${Math.max(22, Math.round(micPreviewLevel * m * 100))}%` }}
+                            className="w-[2.5px] rounded-full bg-[#14f195] transition-all duration-75"
+                          />
+                        ))}
+                      </span>
+                    )}
+                  </button>
+                  {micEnabled && micDevices.length > 1 && (
+                    <select
+                      aria-label="Microphone device"
+                      value={selectedMicId}
+                      onChange={(e) => setSelectedMicId(e.target.value)}
+                      className="max-w-[140px] truncate border-l border-white/10 bg-transparent py-2 pl-2 pr-2.5 text-[11px] font-medium text-zinc-200 outline-none hover:text-white"
+                    >
+                      <option value="" className="bg-[#141720] text-white">
+                        Default Mic
+                      </option>
+                      {micDevices.map((d, i) => (
+                        <option key={d.deviceId} value={d.deviceId} className="bg-[#141720] text-white">
+                          {d.label || `Microphone ${i + 1}`}
+                        </option>
                       ))}
-                    </span>
+                    </select>
                   )}
-                </button>
+                </div>
 
                 {/* System Audio pill */}
                 <button
@@ -1744,30 +1869,51 @@ export const RecorderView: React.FC<RecorderViewProps> = ({ onOpenProject }) => 
                   <span>{systemAudioEnabled ? 'System Audio' : 'System Audio Off'}</span>
                 </button>
 
-                {/* Webcam pill + live mini circular preview */}
-                <button
-                  onClick={() => setWebcamEnabled((v) => !v)}
-                  className={`flex items-center gap-2.5 rounded-2xl border px-3.5 py-2.5 text-xs font-medium transition active:scale-95 ${
+                {/* Webcam pill + live mini circular preview + optional device selector */}
+                <div
+                  className={`flex items-center rounded-2xl border transition ${
                     webcamEnabled
                       ? 'border-[#ff7b54]/45 bg-[#ff5e3a]/12 text-white'
                       : 'border-white/8 bg-black/40 text-zinc-400 hover:border-white/15 hover:text-zinc-200'
                   }`}
                 >
-                  {webcamEnabled ? (
-                    <div className="h-5 w-5 overflow-hidden rounded-full ring-1 ring-[#ff7b54]">
-                      <video
-                        ref={webcamPreviewVideoRef}
-                        autoPlay
-                        muted
-                        playsInline
-                        className="h-full w-full -scale-x-100 object-cover"
-                      />
-                    </div>
-                  ) : (
-                    <CameraOff className="h-4 w-4" />
+                  <button
+                    onClick={() => setWebcamEnabled((v) => !v)}
+                    className="flex items-center gap-2.5 px-3.5 py-2.5 text-xs font-medium transition active:scale-95"
+                  >
+                    {webcamEnabled ? (
+                      <div className="h-5 w-5 overflow-hidden rounded-full ring-1 ring-[#ff7b54]">
+                        <video
+                          ref={webcamPreviewVideoRef}
+                          autoPlay
+                          muted
+                          playsInline
+                          className="h-full w-full -scale-x-100 object-cover"
+                        />
+                      </div>
+                    ) : (
+                      <CameraOff className="h-4 w-4" />
+                    )}
+                    <span>{webcamEnabled ? 'Webcam Bubble On' : 'Webcam Off'}</span>
+                  </button>
+                  {webcamEnabled && camDevices.length > 1 && (
+                    <select
+                      aria-label="Camera device"
+                      value={selectedCamId}
+                      onChange={(e) => setSelectedCamId(e.target.value)}
+                      className="max-w-[140px] truncate border-l border-white/10 bg-transparent py-2 pl-2 pr-2.5 text-[11px] font-medium text-zinc-200 outline-none hover:text-white"
+                    >
+                      <option value="" className="bg-[#141720] text-white">
+                        Default Camera
+                      </option>
+                      {camDevices.map((d, i) => (
+                        <option key={d.deviceId} value={d.deviceId} className="bg-[#141720] text-white">
+                          {d.label || `Camera ${i + 1}`}
+                        </option>
+                      ))}
+                    </select>
                   )}
-                  <span>{webcamEnabled ? 'Webcam Bubble On' : 'Webcam Off'}</span>
-                </button>
+                </div>
 
                 {/* Countdown pill */}
                 <button
@@ -1947,6 +2093,16 @@ export const RecorderView: React.FC<RecorderViewProps> = ({ onOpenProject }) => 
         playsInline
         className="pointer-events-none fixed top-0 left-0 h-px w-px opacity-[0.001]"
       />
+
+      {/* Frosted hydration overlay when opening a 1-click Extension Tab Capture */}
+      {hydratingExtRecording && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0b0c10]/85 backdrop-blur-xl">
+          <div className="studio-card flex items-center gap-3 rounded-2xl px-5 py-4 text-sm font-semibold text-white">
+            <RefreshCw className="h-4 w-4 animate-spin text-[#ff7b54]" />
+            <span>Opening your tab capture in Studio…</span>
+          </div>
+        </div>
+      )}
 
       {/* Tactile Toast */}
       {toast && (

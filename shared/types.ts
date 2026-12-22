@@ -228,10 +228,10 @@ export interface LoadedProject {
 }
 
 export interface ExportConfig {
-  resolution: '1080p' | '4k' | '720p';
-  fps: 30 | 60;
+  resolution: '480p' | '720p' | '1080p' | '4k';
+  fps: 12 | 15 | 30 | 60;
   bitrateMbps: number;
-  format: 'mp4' | 'webm';
+  format: 'mp4' | 'webm' | 'gif';
 }
 
 export interface ExportProgress {

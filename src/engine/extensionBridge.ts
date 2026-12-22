@@ -1,7 +1,9 @@
-import type { CropRegion, TelemetryData, TelemetryEvent } from '@shared/types';
+import type { CropRegion, LoadedProject, TelemetryData, TelemetryEvent } from '@shared/types';
+import { deleteExtensionRecording, loadExtensionRecording } from '../../extension/recordingStore';
 
 export interface ExtensionLaunchContext {
   isExtension: boolean;
+  recordingId?: string;
   targetTabId?: number;
   targetTabTitle?: string;
   targetTabUrl?: string;
@@ -41,6 +43,7 @@ export function parseExtensionLaunchContext(): ExtensionLaunchContext {
   }
 
   const params = new URLSearchParams(window.location.search);
+  const recordingId = params.get('recordingId') || undefined;
   const rawTabId = params.get('targetTabId');
   const parsedTabId = rawTabId ? Number(rawTabId) : NaN;
   const targetTabId = Number.isFinite(parsedTabId) && parsedTabId > 0 ? parsedTabId : undefined;
@@ -58,6 +61,7 @@ export function parseExtensionLaunchContext(): ExtensionLaunchContext {
 
   return {
     isExtension: true,
+    recordingId,
     targetTabId,
     targetTabTitle,
     targetTabUrl,
@@ -67,6 +71,34 @@ export function parseExtensionLaunchContext(): ExtensionLaunchContext {
     sysAudio: parseBool('sysAudio'),
     countdown: parseBool('countdown'),
   };
+}
+
+const pendingRecordingLoads = new Map<string, Promise<LoadedProject | null>>();
+
+export function consumeStoredExtensionRecording(
+  recordingId: string,
+): Promise<LoadedProject | null> {
+  const existing = pendingRecordingLoads.get(recordingId);
+  if (existing) return existing;
+
+  const loadPromise = (async () => {
+    const rec = await loadExtensionRecording(recordingId);
+    if (!rec) return null;
+    const screenVideoUrl = URL.createObjectURL(rec.screenBlob);
+    // Remove temporary IndexedDB payload after hydrating into active session
+    await deleteExtensionRecording(recordingId).catch(() => {});
+    return {
+      id: rec.id,
+      name: rec.name,
+      createdAt: rec.createdAt,
+      dirPath: '',
+      screenVideoUrl,
+      telemetry: rec.telemetry,
+    };
+  })();
+
+  pendingRecordingLoads.set(recordingId, loadPromise);
+  return loadPromise;
 }
 
 export interface ExtensionTelemetrySession {

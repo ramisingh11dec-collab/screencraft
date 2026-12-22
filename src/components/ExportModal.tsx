@@ -39,10 +39,33 @@ export const ExportModal: React.FC<ExportModalProps> = ({ onClose }) => {
 
   if (!project) return null;
 
-  const dims = getOutputDimensions(style.aspectRatio, config.resolution);
+  const isGif = config.format === 'gif';
+  const effectiveResolution = isGif && (config.resolution === '4k' || config.resolution === '1080p')
+    ? '720p'
+    : config.resolution;
+  const dims = getOutputDimensions(style.aspectRatio, effectiveResolution);
   const totalSec = (getTotalTimelineDurationMs(clips) / 1000).toFixed(1);
   const videoCount = clips.filter((c) => c.kind === 'video').length;
   const slideCount = clips.filter((c) => c.kind === 'slide').length;
+
+  const handleSelectFormat = (fmt: 'mp4' | 'webm' | 'gif') => {
+    setConfig((c) => {
+      if (fmt === 'gif') {
+        return {
+          ...c,
+          format: 'gif',
+          resolution: c.resolution === '480p' ? '480p' : '720p',
+          fps: c.fps === 12 || c.fps === 15 ? c.fps : 15,
+        };
+      }
+      return {
+        ...c,
+        format: fmt,
+        resolution: c.resolution === '480p' ? '1080p' : c.resolution,
+        fps: c.fps === 30 || c.fps === 60 ? c.fps : 60,
+      };
+    });
+  };
 
   const handleStartExport = async () => {
     setIsExporting(true);
@@ -105,9 +128,45 @@ export const ExportModal: React.FC<ExportModalProps> = ({ onClose }) => {
 
         <div className="space-y-4 p-5">
           <div>
-            <label className="mb-1.5 block text-xs text-zinc-400">Resolution</label>
+            <div className="mb-1.5 flex items-center justify-between">
+              <label className="text-xs font-medium text-zinc-300">Format</label>
+              <span className="text-[11px] text-zinc-500">
+                {isGif
+                  ? 'Compact loop for GitHub PRs, Slack & Notion'
+                  : config.format === 'mp4'
+                    ? 'Best for X, Reddit, LinkedIn & sharing'
+                    : 'Open VP9 web video'}
+              </span>
+            </div>
             <div className="grid grid-cols-3 gap-2">
-              {(['720p', '1080p', '4k'] as const).map((res) => (
+              {(
+                [
+                  { id: 'mp4', label: 'MP4', sub: 'H.264' },
+                  { id: 'webm', label: 'WebM', sub: 'VP9' },
+                  { id: 'gif', label: 'GIF', sub: 'Animated' },
+                ] as const
+              ).map((fmt) => (
+                <button
+                  key={fmt.id}
+                  disabled={isExporting}
+                  onClick={() => handleSelectFormat(fmt.id)}
+                  className={`rounded-2xl border px-3 py-2 text-center transition active:scale-95 ${
+                    config.format === fmt.id
+                      ? 'border-[#ff5e3a] bg-[#ff5e3a]/18 text-white shadow-[0_0_18px_rgba(255,94,58,0.2)]'
+                      : 'border-white/8 bg-black/40 text-zinc-400 hover:text-zinc-200'
+                  }`}
+                >
+                  <div className="text-xs font-bold uppercase">{fmt.label}</div>
+                  <div className="text-[10px] opacity-70">{fmt.sub}</div>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div>
+            <label className="mb-1.5 block text-xs font-medium text-zinc-300">Resolution</label>
+            <div className={`grid gap-2 ${isGif ? 'grid-cols-2' : 'grid-cols-3'}`}>
+              {(isGif ? (['480p', '720p'] as const) : (['720p', '1080p', '4k'] as const)).map((res) => (
                 <button
                   key={res}
                   disabled={isExporting}
@@ -119,7 +178,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({ onClose }) => {
                     }))
                   }
                   className={`rounded-2xl border px-3 py-2.5 text-center text-xs font-bold uppercase transition active:scale-95 ${
-                    config.resolution === res
+                    effectiveResolution === res
                       ? 'border-[#ff5e3a] bg-[#ff5e3a]/18 text-white'
                       : 'border-white/8 bg-black/40 text-zinc-400 hover:text-zinc-200'
                   }`}
@@ -130,45 +189,23 @@ export const ExportModal: React.FC<ExportModalProps> = ({ onClose }) => {
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="mb-1.5 block text-xs text-zinc-400">Frame Rate</label>
-              <div className="grid grid-cols-2 gap-1.5">
-                {([30, 60] as const).map((fps) => (
-                  <button
-                    key={fps}
-                    disabled={isExporting}
-                    onClick={() => setConfig((c) => ({ ...c, fps }))}
-                    className={`rounded-xl border py-1.5 text-xs font-semibold transition active:scale-95 ${
-                      config.fps === fps
-                        ? 'border-[#ff5e3a] bg-[#ff5e3a]/18 text-white'
-                        : 'border-white/8 bg-black/40 text-zinc-400'
-                    }`}
-                  >
-                    {fps} FPS
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div>
-              <label className="mb-1.5 block text-xs text-zinc-400">Format</label>
-              <div className="grid grid-cols-2 gap-1.5">
-                {(['mp4', 'webm'] as const).map((fmt) => (
-                  <button
-                    key={fmt}
-                    disabled={isExporting}
-                    onClick={() => setConfig((c) => ({ ...c, format: fmt }))}
-                    className={`rounded-xl border py-1.5 text-xs font-semibold uppercase transition active:scale-95 ${
-                      config.format === fmt
-                        ? 'border-[#ff5e3a] bg-[#ff5e3a]/18 text-white'
-                        : 'border-white/8 bg-black/40 text-zinc-400'
-                    }`}
-                  >
-                    {fmt}
-                  </button>
-                ))}
-              </div>
+          <div>
+            <label className="mb-1.5 block text-xs font-medium text-zinc-300">Frame Rate</label>
+            <div className="grid grid-cols-2 gap-2">
+              {(isGif ? ([12, 15] as const) : ([30, 60] as const)).map((fps) => (
+                <button
+                  key={fps}
+                  disabled={isExporting}
+                  onClick={() => setConfig((c) => ({ ...c, fps }))}
+                  className={`rounded-xl border py-2 text-xs font-semibold transition active:scale-95 ${
+                    config.fps === fps
+                      ? 'border-[#ff5e3a] bg-[#ff5e3a]/18 text-white'
+                      : 'border-white/8 bg-black/40 text-zinc-400 hover:text-zinc-200'
+                  }`}
+                >
+                  {fps} FPS
+                </button>
+              ))}
             </div>
           </div>
 
@@ -176,7 +213,8 @@ export const ExportModal: React.FC<ExportModalProps> = ({ onClose }) => {
             <span className="font-mono text-zinc-100">
               {dims.width}×{dims.height}
             </span>{' '}
-            · {totalSec}s · {config.fps} FPS · {config.bitrateMbps} Mbps
+            · {totalSec}s · {config.fps} FPS
+            {!isGif && <> · {config.bitrateMbps} Mbps</>}
             <span className="text-sky-300">
               {' '}
               · {videoCount} {videoCount === 1 ? 'clip' : 'clips'}
@@ -246,7 +284,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({ onClose }) => {
                 className="flex items-center gap-2 rounded-full bg-gradient-to-r from-[#ff5e3a] to-[#ff8c1a] px-6 py-2.5 text-xs font-bold text-white shadow-[0_8px_24px_rgba(255,94,58,0.4)] transition active:scale-95 hover:brightness-110"
               >
                 <Download className="h-3.5 w-3.5" />
-                Export {config.resolution.toUpperCase()} {config.format.toUpperCase()}
+                Export {effectiveResolution.toUpperCase()} {config.format.toUpperCase()}
               </button>
             )}
           </div>

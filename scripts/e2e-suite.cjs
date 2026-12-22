@@ -46,6 +46,7 @@ const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'screencraft-e2e-'));
 const projectsDir = path.join(tmpDir, 'projects');
 fs.mkdirSync(projectsDir, { recursive: true });
 const exportMp4Path = path.join(tmpDir, 'e2e-studio-export.mp4');
+const exportGifPath = path.join(tmpDir, 'e2e-studio-export.gif');
 const screenshotDir = process.env.E2E_SCREENSHOT_DIR || tmpDir;
 
 const openHandles = new Map();
@@ -193,7 +194,11 @@ async function runSuite() {
     const dir = path.join(projectsDir, path.basename(id));
     if (fs.existsSync(dir)) fs.rmSync(dir, { recursive: true, force: true });
   });
-  ipcMain.handle('export:save-dialog', async () => exportMp4Path);
+  ipcMain.handle('export:save-dialog', async (_e, defaultFilename) =>
+    typeof defaultFilename === 'string' && defaultFilename.toLowerCase().endsWith('.gif')
+      ? exportGifPath
+      : exportMp4Path,
+  );
   ipcMain.handle('export:stream-begin', async (_e, filePath) => {
     const id = crypto.randomUUID();
     openHandles.set(id, await fs.promises.open(filePath, 'w'));
@@ -1014,6 +1019,214 @@ async function runSuite() {
     assert(decoded.duration >= 3.0, `Exported multi-clip MP4 duration too short (${decoded.duration}s)`);
     assert(decoded.startBright > 200, `Exported MP4 slide start frame decoded black: ${decoded.startBright}`);
     assert(decoded.endMagenta > 150, `Exported MP4 appended magenta outro clip missing/black: ${decoded.endMagenta}`);
+  });
+
+  // ---------------------------------------------------------------------------
+  // Test 7: Real Animated GIF Export via ExportModal (GIF89a Verification)
+  // ---------------------------------------------------------------------------
+  await testCase('7. Real client-side Animated GIF export via ExportModal (GIF89a verification)', async () => {
+    if (fs.existsSync(exportGifPath)) fs.unlinkSync(exportGifPath);
+
+    await mainWin.webContents.executeJavaScript(`(() => {
+      const gifBtn = [...document.querySelectorAll('button')].find(b => b.textContent.trim().startsWith('GIF'));
+      if (!gifBtn) throw new Error('GIF format button not found');
+      gifBtn.click();
+    })()`);
+    await sleep(160);
+
+    await mainWin.webContents.executeJavaScript(`(() => {
+      const res480 = [...document.querySelectorAll('button')].find(b => b.textContent.trim().toLowerCase() === '480p');
+      res480?.click();
+      const fps12 = [...document.querySelectorAll('button')].find(b => b.textContent.trim() === '12 FPS');
+      fps12?.click();
+    })()`);
+    await sleep(160);
+
+    await mainWin.webContents.executeJavaScript(`(() => {
+      const go = [...document.querySelectorAll('button')].find(b => b.textContent.includes('Export 480P GIF'));
+      if (!go) throw new Error('Export 480P GIF button not found');
+      go.click();
+    })()`);
+
+    let gifDone = false;
+    for (let i = 0; i < 90; i++) {
+      await sleep(400);
+      const txt = await mainWin.webContents.executeJavaScript('document.body.innerText');
+      if (txt.includes('Export complete!')) {
+        gifDone = true;
+        break;
+      }
+      if (txt.includes('export failed')) {
+        throw new Error('GIF export modal reported error');
+      }
+    }
+    assert(gifDone, 'Animated GIF export timed out before completion');
+
+    const stat = fs.statSync(exportGifPath);
+    assert(stat.size > 40_000, `Exported GIF unexpectedly small: ${stat.size} bytes`);
+    const buf = fs.readFileSync(exportGifPath);
+    assert(buf.subarray(0, 6).toString('ascii') === 'GIF89a', 'Exported GIF missing GIF89a header');
+    assert(buf[buf.length - 1] === 0x3b, 'Exported GIF missing 0x3B trailer byte');
+  });
+
+  // ---------------------------------------------------------------------------
+  // Test 8: Extension In-Page Shadow-DOM Studio Overlay (Draw, Privacy Blur, Cursor FX, Telemetry)
+  // ---------------------------------------------------------------------------
+  await testCase('8. Extension In-Page Shadow-DOM Overlay (Draw, Privacy Blur, Spotlight & Click Telemetry)', async () => {
+    const overlayBundlePath = path.join(projectRoot, 'dist-extension/content-studio-overlay.js');
+    assert(fs.existsSync(overlayBundlePath), 'dist-extension/content-studio-overlay.js missing — run npm run build:extension first');
+    const overlayBundleSrc = fs.readFileSync(overlayBundlePath, 'utf8');
+
+    const fixturePath = path.join(tmpDir, 'overlay-test-page.html');
+    fs.writeFileSync(
+      fixturePath,
+      `<!doctype html><html><body style="margin:0;padding:48px;background:#ffffff;font-family:system-ui;">
+        <h1 style="margin:0 0 16px;">Demo SaaS Dashboard</h1>
+        <div id="secret-email" style="display:inline-block;padding:10px 16px;background:#f4f4f5;border-radius:8px;">founder@acme-corp.io</div>
+        <div id="secret-api-key" style="display:inline-block;margin-left:12px;padding:10px 16px;background:#fef2f2;border-radius:8px;">sk_live_982341098234</div>
+        <div style="margin-top:24px;">
+          <button id="cta-button" style="padding:12px 24px;background:#ff5e3a;color:#fff;border:none;border-radius:999px;font-weight:700;">Launch Campaign</button>
+        </div>
+      </body></html>`,
+    );
+
+    const extWin = new BrowserWindow({
+      width: 1200,
+      height: 760,
+      show: false,
+      webPreferences: {
+        contextIsolation: true,
+        nodeIntegration: false,
+        sandbox: false,
+      },
+    });
+
+    await extWin.loadFile(fixturePath);
+    await sleep(300);
+
+    // Inject the real built MV3 overlay bundle into the page
+    await extWin.webContents.executeJavaScript(overlayBundleSrc);
+    await sleep(150);
+
+    const suiteResult = await extWin.webContents.executeJavaScript(`(async () => {
+      const emitted = [];
+      window.addEventListener('screencraft:runtime-message', (ev) => emitted.push(ev.detail));
+
+      const api = window.__screencraftOverlaySuiteV2;
+      if (!api) throw new Error('__screencraftOverlaySuiteV2 not attached');
+
+      api.beginRecordingSession({ micEnabled: true, pushToTalk: false, webcamEnabled: false, showDock: true });
+      await new Promise(r => setTimeout(r, 150));
+
+      const host = document.getElementById('screencraft-studio-overlay-host');
+      const shadow = host?.shadowRoot;
+      if (!host || !shadow) throw new Error('Shadow DOM overlay host missing');
+
+      const dockVisible = shadow.querySelector('.sc-dock-wrap')?.classList.contains('visible');
+
+      // 1. Click webpage CTA -> should record 1 auto-zoom click telemetry event
+      const cta = document.getElementById('cta-button');
+      const ctaRect = cta.getBoundingClientRect();
+      cta.dispatchEvent(new PointerEvent('pointerdown', {
+        bubbles: true,
+        clientX: ctaRect.left + ctaRect.width / 2,
+        clientY: ctaRect.top + ctaRect.height / 2,
+        button: 0,
+      }));
+
+      // 2. Toggle Privacy Blur and click two sensitive DOM elements
+      const blurBtn = shadow.querySelector('[data-cmd="blur-toggle"]');
+      blurBtn.click();
+      await new Promise(r => setTimeout(r, 60));
+
+      const emailEl = document.getElementById('secret-email');
+      const keyEl = document.getElementById('secret-api-key');
+      emailEl.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 }));
+      keyEl.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 }));
+      await new Promise(r => setTimeout(r, 60));
+
+      const emailBlurred = emailEl.getAttribute('data-screencraft-blurred') === '1';
+      const emailFilter = getComputedStyle(emailEl).filter;
+      const keyBlurred = keyEl.getAttribute('data-screencraft-blurred') === '1';
+      const blurredCountMid = api.getState().blurredCount;
+
+      // 3. Open Draw palette -> draw Pen stroke across Retina canvas -> verify non-empty canvas -> Undo
+      const drawBtn = shadow.querySelector('[data-cmd="draw-toggle"]');
+      drawBtn.click();
+      await new Promise(r => setTimeout(r, 80));
+
+      const canvas = shadow.querySelector('canvas.sc-canvas');
+      canvas.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, clientX: 200, clientY: 260, button: 0 }));
+      canvas.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: 340, clientY: 310, button: 0 }));
+      canvas.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: 480, clientY: 280, button: 0 }));
+      canvas.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, clientX: 480, clientY: 280, button: 0 }));
+      await new Promise(r => setTimeout(r, 60));
+
+      const strokeCountAfterDraw = api.getState().strokeCount;
+      const ctx = canvas.getContext('2d');
+      const px = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+      let drawnPixels = 0;
+      for (let i = 3; i < px.length; i += 64) {
+        if (px[i] > 40) drawnPixels++;
+      }
+
+      shadow.querySelector('[data-draw-action="undo"]').click();
+      await new Promise(r => setTimeout(r, 50));
+      const strokeCountAfterUndo = api.getState().strokeCount;
+
+      // 4. Cycle Cursor FX until Spotlight is active
+      const fxBtn = shadow.querySelector('[data-cmd="cursor-fx"]');
+      fxBtn.click(); // halo
+      fxBtn.click(); // spotlight
+      await new Promise(r => setTimeout(r, 50));
+      const spotlightEl = shadow.querySelector('.sc-spotlight');
+      const spotlightActive = Boolean(spotlightEl && getComputedStyle(spotlightEl).display === 'block');
+      const fxMode = api.getState().cursorFx;
+
+      const clickTelemetryCount = emitted.filter((m) => m.type === 'SC_TELEMETRY_EVENT' && m.event?.type === 'click').length;
+
+      // 5. Teardown overlay -> ALL blurred elements MUST be automatically restored!
+      api.teardownOverlay();
+      await new Promise(r => setTimeout(r, 60));
+
+      return {
+        dockVisible,
+        clickTelemetryCount,
+        emailBlurred,
+        emailFilter,
+        keyBlurred,
+        blurredCountMid,
+        strokeCountAfterDraw,
+        drawnPixels,
+        strokeCountAfterUndo,
+        spotlightActive,
+        fxMode,
+        emailRestoredAfterStop: emailEl.getAttribute('data-screencraft-blurred') === null,
+        keyRestoredAfterStop: keyEl.getAttribute('data-screencraft-blurred') === null,
+        hostRemovedAfterStop: document.getElementById('screencraft-studio-overlay-host') === null,
+      };
+    })()`);
+
+    extWin.close();
+
+    assert(suiteResult.dockVisible, 'Shadow-DOM floating dock did not become visible');
+    assert(suiteResult.clickTelemetryCount === 1, `Expected exactly 1 webpage click telemetry event (dock clicks excluded), got ${suiteResult.clickTelemetryCount}`);
+    assert(
+      suiteResult.emailBlurred && suiteResult.keyBlurred && suiteResult.blurredCountMid === 2 && suiteResult.emailFilter.includes('blur'),
+      `Live Privacy Blur failed: ${JSON.stringify(suiteResult)}`,
+    );
+    assert(
+      suiteResult.strokeCountAfterDraw === 1 && suiteResult.drawnPixels > 20 && suiteResult.strokeCountAfterUndo === 0,
+      `Live Draw / Undo canvas check failed: ${JSON.stringify(suiteResult)}`,
+    );
+    assert(
+      suiteResult.spotlightActive && suiteResult.fxMode === 'spotlight',
+      `Cursor Spotlight FX failed: ${JSON.stringify(suiteResult)}`,
+    );
+    assert(
+      suiteResult.emailRestoredAfterStop && suiteResult.keyRestoredAfterStop && suiteResult.hostRemovedAfterStop,
+      `Overlay teardown failed to restore blurred elements / remove host: ${JSON.stringify(suiteResult)}`,
+    );
   });
 
   assert(pageErrors.length === 0, `Uncaught Electron page errors: ${pageErrors.join('; ')}`);

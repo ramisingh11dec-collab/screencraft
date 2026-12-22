@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>ScreenCraft — Auto-Zoom Screen Studio</title>
+    <title>ScreenCraft</title>
     <style>
       * {
         box-sizing: border-box;
@@ -11,17 +11,17 @@
         padding: 0;
       }
       body {
-        width: 344px;
-        background: #0b0c10;
-        color: #f4f4f5;
+        width: 348px;
+        background: #111217;
+        color: #f5f5f7;
         font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Inter', system-ui, sans-serif;
         -webkit-font-smoothing: antialiased;
       }
       .shell {
         padding: 16px;
-        background: radial-gradient(circle at 85% 0%, rgba(255, 94, 58, 0.16), transparent 55%),
-          radial-gradient(circle at 10% 100%, rgba(20, 241, 149, 0.08), transparent 50%),
-          #0b0c10;
+        background: radial-gradient(circle at 90% 0%, rgba(255, 69, 58, 0.14), transparent 52%),
+          radial-gradient(circle at 8% 100%, rgba(48, 209, 88, 0.08), transparent 48%),
+          #111217;
       }
       .header {
         display: flex;
@@ -39,122 +39,219 @@
         height: 28px;
         border-radius: 8px;
       }
-      .brand-name {
+      .brand-title {
         font-size: 15px;
-        font-weight: 800;
+        font-weight: 700;
         letter-spacing: -0.02em;
       }
-      .badge {
-        font-size: 10px;
-        font-weight: 700;
-        text-transform: uppercase;
-        letter-spacing: 0.06em;
-        color: #14f195;
-        background: rgba(20, 241, 149, 0.12);
-        border: 1px solid rgba(20, 241, 149, 0.32);
-        padding: 3px 8px;
+      .pill-free {
+        font-size: 10.5px;
+        font-weight: 600;
+        color: #30d158;
+        background: rgba(48, 209, 88, 0.12);
+        border: 1px solid rgba(48, 209, 88, 0.28);
+        padding: 3px 9px;
         border-radius: 999px;
       }
-      .tab-pill {
-        background: rgba(255, 255, 255, 0.04);
+
+      /* iOS / Material 3 Segmented Control */
+      .segmented {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 4px;
+        padding: 4px;
+        border-radius: 14px;
+        background: rgba(255, 255, 255, 0.06);
         border: 1px solid rgba(255, 255, 255, 0.08);
-        border-radius: 12px;
-        padding: 9px 11px;
         margin-bottom: 12px;
       }
-      .tab-status {
+      .seg-btn {
+        border: none;
+        border-radius: 10px;
+        padding: 8px 10px;
+        background: transparent;
+        color: #a1a1aa;
+        font-size: 12.5px;
+        font-weight: 600;
+        cursor: pointer;
+        transition: all 0.16s cubic-bezier(0.22, 1, 0.36, 1);
+      }
+      .seg-btn:hover {
+        color: #f4f4f5;
+      }
+      .seg-btn.active {
+        background: rgba(255, 255, 255, 0.14);
+        color: #ffffff;
+        box-shadow: 0 2px 8px rgba(0, 0, 0, 0.28);
+      }
+
+      .context-card {
         display: flex;
         align-items: center;
-        gap: 6px;
-        font-size: 11px;
-        font-weight: 600;
-        color: #14f195;
-        margin-bottom: 2px;
+        gap: 10px;
+        padding: 10px 12px;
+        border-radius: 14px;
+        background: rgba(255, 255, 255, 0.04);
+        border: 1px solid rgba(255, 255, 255, 0.08);
+        margin-bottom: 12px;
       }
-      .tab-status.warn {
-        color: #fbbf24;
-      }
-      .dot {
-        width: 7px;
-        height: 7px;
+      .status-dot {
+        width: 8px;
+        height: 8px;
         border-radius: 999px;
-        background: currentColor;
+        background: #30d158;
+        box-shadow: 0 0 8px rgba(48, 209, 88, 0.6);
         flex-shrink: 0;
       }
-      .tab-title {
+      .status-dot.warn {
+        background: #ffd60a;
+        box-shadow: none;
+      }
+      .context-text {
+        min-width: 0;
+        flex: 1;
+      }
+      .context-heading {
+        font-size: 12px;
+        font-weight: 600;
+        color: #f5f5f7;
+      }
+      .context-sub {
         font-size: 11px;
-        color: #a1a1aa;
+        color: #9ca3af;
         white-space: nowrap;
         overflow: hidden;
         text-overflow: ellipsis;
+        margin-top: 1px;
       }
+
+      /* iOS Grouped Settings Card */
+      .settings-group {
+        border-radius: 16px;
+        background: rgba(255, 255, 255, 0.04);
+        border: 1px solid rgba(255, 255, 255, 0.08);
+        overflow: hidden;
+        margin-bottom: 14px;
+      }
+      .row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        padding: 10px 12px;
+        border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+      }
+      .row:last-child {
+        border-bottom: none;
+      }
+      .row-label {
+        font-size: 12.5px;
+        font-weight: 500;
+        color: #f5f5f7;
+      }
+      .row-sub {
+        font-size: 10.5px;
+        color: #8e8e93;
+        margin-top: 1px;
+      }
+
+      /* Apple HIG Switch */
+      .switch {
+        position: relative;
+        width: 40px;
+        height: 24px;
+        border-radius: 999px;
+        border: none;
+        background: rgba(255, 255, 255, 0.16);
+        cursor: pointer;
+        flex-shrink: 0;
+        transition: background 0.18s ease;
+      }
+      .switch::after {
+        content: '';
+        position: absolute;
+        top: 2px;
+        left: 2px;
+        width: 20px;
+        height: 20px;
+        border-radius: 999px;
+        background: #ffffff;
+        box-shadow: 0 2px 5px rgba(0, 0, 0, 0.3);
+        transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+      }
+      .switch[aria-checked='true'] {
+        background: #30d158;
+      }
+      .switch[aria-checked='true']::after {
+        transform: translateX(16px);
+      }
+
+      .device-select {
+        width: 100%;
+        margin-top: 6px;
+        border-radius: 9px;
+        border: 1px solid rgba(255, 255, 255, 0.1);
+        background: rgba(0, 0, 0, 0.38);
+        color: #e4e4e7;
+        font-size: 11px;
+        padding: 5px 8px;
+        outline: none;
+      }
+
       .btn-primary {
         width: 100%;
         border: none;
         border-radius: 14px;
-        padding: 12px 14px;
-        font-size: 13px;
+        padding: 12px 16px;
+        font-size: 13.5px;
         font-weight: 700;
-        color: #fff;
-        background: linear-gradient(95deg, #ff5e3a, #ff8c1a);
-        box-shadow: 0 8px 22px rgba(255, 94, 58, 0.35);
+        color: #ffffff;
+        background: linear-gradient(95deg, #ff453a, #ff7b3a);
+        box-shadow: 0 8px 24px rgba(255, 69, 58, 0.36);
         cursor: pointer;
         transition: transform 0.12s ease, filter 0.15s ease;
         margin-bottom: 8px;
       }
       .btn-primary:hover {
-        filter: brightness(1.08);
+        filter: brightness(1.07);
       }
       .btn-primary:active {
         transform: scale(0.98);
       }
-      .btn-row {
-        display: grid;
-        grid-template-columns: 1fr 1fr;
-        gap: 8px;
-        margin-bottom: 14px;
+      .btn-primary:disabled {
+        opacity: 0.55;
+        cursor: wait;
       }
-      .btn-secondary {
-        border: 1px solid rgba(255, 255, 255, 0.11);
-        background: rgba(255, 255, 255, 0.05);
+
+      .btn-ghost {
+        width: 100%;
+        border: 1px solid rgba(255, 255, 255, 0.1);
+        background: rgba(255, 255, 255, 0.04);
         color: #e4e4e7;
         border-radius: 12px;
-        padding: 9px 10px;
-        font-size: 11.5px;
+        padding: 9px 12px;
+        font-size: 12px;
         font-weight: 600;
         cursor: pointer;
-        transition: background 0.15s ease, transform 0.12s ease;
-      }
-      .btn-secondary:hover {
-        background: rgba(255, 255, 255, 0.1);
-        color: #fff;
-      }
-      .btn-secondary:active {
-        transform: scale(0.98);
-      }
-      .toggles {
-        display: grid;
-        grid-template-columns: repeat(3, 1fr);
-        gap: 6px;
+        transition: background 0.15s ease;
         margin-bottom: 12px;
       }
-      .toggle {
-        border: 1px solid rgba(255, 255, 255, 0.09);
-        background: rgba(0, 0, 0, 0.42);
-        color: #a1a1aa;
-        border-radius: 10px;
-        padding: 7px 6px;
-        font-size: 11px;
-        font-weight: 600;
-        cursor: pointer;
-        text-align: center;
-        transition: all 0.15s ease;
-      }
-      .toggle.on {
-        border-color: rgba(20, 241, 149, 0.45);
-        background: rgba(20, 241, 149, 0.12);
+      .btn-ghost:hover {
+        background: rgba(255, 255, 255, 0.09);
         color: #ffffff;
       }
+
+      .error-box {
+        display: none;
+        padding: 8px 10px;
+        margin-bottom: 10px;
+        border-radius: 10px;
+        background: rgba(255, 69, 58, 0.14);
+        border: 1px solid rgba(255, 69, 58, 0.35);
+        color: #fca5a5;
+        font-size: 11px;
+      }
+
       .footer {
         display: flex;
         align-items: center;
@@ -162,10 +259,10 @@
         padding-top: 10px;
         border-top: 1px solid rgba(255, 255, 255, 0.07);
         font-size: 10.5px;
-        color: #71717a;
+        color: #8e8e93;
       }
       .footer a {
-        color: #ff9966;
+        color: #ff8c5a;
         text-decoration: none;
         font-weight: 600;
       }
@@ -179,36 +276,76 @@
       <div class="header">
         <div class="brand">
           <img class="logo" src="icons/icon-48.png" alt="ScreenCraft" />
-          <span class="brand-name">ScreenCraft</span>
+          <span class="brand-title">ScreenCraft</span>
         </div>
-        <span class="badge">Free · 4K</span>
+        <span class="pill-free">Free · MP4 &amp; GIF</span>
       </div>
 
-      <div class="tab-pill">
-        <div id="tab-status" class="tab-status">
-          <span class="dot"></span>
-          <span id="tab-status-text">Checking active tab…</span>
+      <div class="segmented" role="tablist">
+        <button id="mode-tab" class="seg-btn active" type="button">This Tab</button>
+        <button id="mode-screen" class="seg-btn" type="button">Screen / Window</button>
+      </div>
+
+      <div class="context-card">
+        <span id="status-dot" class="status-dot"></span>
+        <div class="context-text">
+          <div id="context-heading" class="context-heading">Ready to record</div>
+          <div id="context-sub" class="context-sub">Auto-zoom, live draw &amp; privacy blur</div>
         </div>
-        <div id="tab-title" class="tab-title"></div>
       </div>
 
-      <button id="btn-record-tab" class="btn-primary">
-        ● Record This Tab + Auto-Zoom
-      </button>
+      <div class="settings-group">
+        <div class="row" style="flex-direction: column; align-items: stretch;">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;">
+            <div>
+              <div class="row-label">Microphone</div>
+              <div class="row-sub">Voiceover narration</div>
+            </div>
+            <button id="sw-mic" class="switch" role="switch" aria-checked="true" type="button"></button>
+          </div>
+          <select id="mic-select" class="device-select" style="display:none"></select>
+        </div>
 
-      <div class="btn-row">
-        <button id="btn-record-screen" class="btn-secondary">Screen / Window</button>
-        <button id="btn-open-studio" class="btn-secondary">Open Studio / MP4</button>
+        <div class="row">
+          <div>
+            <div class="row-label">Tab / System Audio</div>
+            <div class="row-sub">Capture sound from the page</div>
+          </div>
+          <button id="sw-audio" class="switch" role="switch" aria-checked="false" type="button"></button>
+        </div>
+
+        <div class="row">
+          <div>
+            <div class="row-label">Camera Bubble</div>
+            <div class="row-sub">Draggable facecam on page</div>
+          </div>
+          <button id="sw-cam" class="switch" role="switch" aria-checked="false" type="button"></button>
+        </div>
+
+        <div class="row">
+          <div>
+            <div class="row-label">3s Countdown</div>
+            <div class="row-sub">On-screen timer before start</div>
+          </div>
+          <button id="sw-countdown" class="switch" role="switch" aria-checked="true" type="button"></button>
+        </div>
+
+        <div class="row">
+          <div>
+            <div class="row-label">Push-to-Talk</div>
+            <div class="row-sub">Hold Alt key to unmute mic</div>
+          </div>
+          <button id="sw-ptt" class="switch" role="switch" aria-checked="false" type="button"></button>
+        </div>
       </div>
 
-      <div class="toggles">
-        <button id="toggle-mic" class="toggle on">Mic On</button>
-        <button id="toggle-audio" class="toggle">Tab Audio</button>
-        <button id="toggle-countdown" class="toggle on">3s Timer</button>
-      </div>
+      <div id="error-box" class="error-box"></div>
+
+      <button id="btn-start" class="btn-primary" type="button">● Start Recording</button>
+      <button id="btn-studio" class="btn-ghost" type="button">Open Studio / Edit MP4</button>
 
       <div class="footer">
-        <span>100% local · Zero watermark</span>
+        <span>100% local · Zero uploads</span>
         <a
           href="https://github.com/ramisingh11dec-collab/screencraft/releases/latest"
           target="_blank"

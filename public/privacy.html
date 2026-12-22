@@ -68,13 +68,14 @@
     <div class="wrap">
       <span class="badge">100% Local · Zero Tracking</span>
       <h1>ScreenCraft Privacy Policy</h1>
-      <p>Effective date: December 20, 2026</p>
+      <p>Effective date: December 22, 2026</p>
 
       <div class="card">
         <p style="margin: 0; color: #f4f4f5;">
           <strong>Short version:</strong> ScreenCraft does not collect, transmit, store, sell, or
-          share any of your recordings, cursor clicks, browsing history, audio, webcam video, or
-          personal data. Everything runs 100% locally on your device.
+          share any of your recordings, cursor clicks, annotations, blurred elements, browsing
+          history, audio, webcam video, or personal data. Everything runs 100% locally on your
+          device.
         </p>
       </div>
 
@@ -85,12 +86,15 @@
         reports. There are no user accounts, no remote APIs, and no third-party tracking scripts.
       </p>
 
-      <h2>2. Local Video &amp; Audio Processing</h2>
+      <h2>2. Local Video, Audio &amp; GIF Processing</h2>
       <p>
-        All screen captures, microphone narration, webcam overlays, click coordinates, and
-        H.264/VP9 video exports are processed strictly inside your local browser or desktop app
-        using WebCodecs and HTML5 Canvas. Exported MP4/WebM files are saved directly to your
-        computer and are never uploaded to any server.
+        All screen captures, microphone narration, webcam overlays, in-page drawings, click
+        coordinates, and H.264 MP4 / VP9 WebM / Animated GIF exports are processed strictly inside
+        your local browser or desktop app using WebCodecs and HTML5 Canvas. During 1-click tab
+        recording in the browser extension, video data is temporarily held in your browser&apos;s
+        local IndexedDB to open in ScreenCraft Studio and is deleted automatically immediately after
+        loading. Exported files are saved directly to your computer and are never uploaded to any
+        server.
       </p>
 
       <h2>3. Chrome / Edge Extension Permissions</h2>
@@ -100,18 +104,29 @@
           explicitly click the ScreenCraft toolbar button to start recording that tab.
         </li>
         <li>
-          <code>scripting</code>: Injects a lightweight, read-only pointer &amp; click listener into
-          the active tab solely during an active recording session so ScreenCraft can automatically
-          zoom onto your clicks in the editor. Listeners are removed immediately when recording
-          stops.
+          <code>tabCapture</code>: Captures the video and optional audio of the active browser tab
+          locally when you click Start Recording, enabling smooth 1-click tab recording without
+          switching tabs.
         </li>
         <li>
-          <code>storage</code>: Stores your local recorder toggles (microphone, tab audio, and
-          countdown timer) in <code>chrome.storage.local</code> on your device.
+          <code>offscreen</code>: Runs a local MV3 offscreen media-recording document solely while
+          a 1-click tab capture is active so recording continues smoothly after the popup closes.
+          The offscreen document is closed automatically when recording stops.
         </li>
         <li>
-          <code>tabs</code>: Opens the local ScreenCraft Studio editor tab and focuses your target
-          tab when recording starts or finishes.
+          <code>scripting</code>: Injects the isolated Shadow-DOM floating recording toolbar
+          (timer, live drawing, 1-click privacy blur, cursor spotlight, and click-coordinate
+          auto-zoom tracker) into the active tab solely during an active recording session. All
+          overlays, blurs, and listeners are removed automatically when recording stops.
+        </li>
+        <li>
+          <code>storage</code>: Stores your local recorder preferences (selected microphone, tab
+          audio, camera bubble, countdown timer, and Push-to-Talk) in
+          <code>chrome.storage.local</code> on your device.
+        </li>
+        <li>
+          <code>tabs</code>: Opens the local ScreenCraft Studio editor tab after recording finishes
+          and reads the active tab title in the popup so you know which tab will be recorded.
         </li>
       </ul>
 

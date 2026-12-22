@@ -56,7 +56,7 @@ async function main() {
   fs.rmSync(extOutDir, { recursive: true, force: true });
   copyDirRecursive(distDir, extOutDir, new Set(['og-card.png', 'privacy.html']));
 
-  // 3. Bundle MV3 service worker, content telemetry script, and popup controller with esbuild
+  // 3. Bundle MV3 service worker, offscreen recorder, in-page studio overlay, legacy telemetry & popup
   await Promise.all([
     build({
       entryPoints: [path.join(extSrcDir, 'background.ts')],
@@ -65,6 +65,22 @@ async function main() {
       target: 'chrome120',
       minify: true,
       outfile: path.join(extOutDir, 'background.js'),
+    }),
+    build({
+      entryPoints: [path.join(extSrcDir, 'offscreen.ts')],
+      bundle: true,
+      format: 'iife',
+      target: 'chrome120',
+      minify: true,
+      outfile: path.join(extOutDir, 'offscreen.js'),
+    }),
+    build({
+      entryPoints: [path.join(extSrcDir, 'content-studio-overlay.ts')],
+      bundle: true,
+      format: 'iife',
+      target: 'chrome120',
+      minify: true,
+      outfile: path.join(extOutDir, 'content-studio-overlay.js'),
     }),
     build({
       entryPoints: [path.join(extSrcDir, 'content-telemetry.ts')],
@@ -104,6 +120,7 @@ async function main() {
     'utf8',
   );
   fs.copyFileSync(path.join(extSrcDir, 'popup.html'), path.join(extOutDir, 'popup.html'));
+  fs.copyFileSync(path.join(extSrcDir, 'offscreen.html'), path.join(extOutDir, 'offscreen.html'));
   copyDirRecursive(path.join(extSrcDir, 'icons'), path.join(extOutDir, 'icons'));
 
   // 5. Strict MV3 integrity & CSP sanity checks before zipping
@@ -112,7 +129,10 @@ async function main() {
     'index.html',
     'popup.html',
     'popup.js',
+    'offscreen.html',
+    'offscreen.js',
     'background.js',
+    'content-studio-overlay.js',
     'content-telemetry.js',
     'icons/icon-16.png',
     'icons/icon-48.png',

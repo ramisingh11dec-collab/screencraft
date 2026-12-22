@@ -634,13 +634,29 @@ function registerIpcHandlers(): void {
   });
 
   ipcMain.handle('export:save-dialog', async (_event, defaultFilename: string) => {
+    const isGif = defaultFilename.toLowerCase().endsWith('.gif');
+    const isWebm = defaultFilename.toLowerCase().endsWith('.webm');
+    const filters = isGif
+      ? [
+          { name: 'Animated GIF', extensions: ['gif'] },
+          { name: 'MP4 Video', extensions: ['mp4'] },
+          { name: 'WebM Video', extensions: ['webm'] },
+        ]
+      : isWebm
+        ? [
+            { name: 'WebM Video', extensions: ['webm'] },
+            { name: 'MP4 Video', extensions: ['mp4'] },
+            { name: 'Animated GIF', extensions: ['gif'] },
+          ]
+        : [
+            { name: 'MP4 Video', extensions: ['mp4'] },
+            { name: 'WebM Video', extensions: ['webm'] },
+            { name: 'Animated GIF', extensions: ['gif'] },
+          ];
     const res = await dialog.showSaveDialog({
       title: 'Export Video',
       defaultPath: path.join(app.getPath('videos'), defaultFilename),
-      filters: [
-        { name: 'MP4 Video', extensions: ['mp4'] },
-        { name: 'WebM Video', extensions: ['webm'] },
-      ],
+      filters,
     });
     return res.canceled ? null : (res.filePath ?? null);
   });

@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "ScreenCraft — Free Auto-Zoom Screen Recorder",
   "short_name": "ScreenCraft",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Free auto-zoom screen recorder & multi-clip editor with studio backdrops, framed slides, and local 4K MP4 export — no watermark.",
   "icons": {
     "16": "icons/icon-16.png",
@@ -26,6 +26,8 @@
     "activeTab",
     "scripting",
     "storage",
-    "tabs"
+    "tabs",
+    "tabCapture",
+    "offscreen"
   ]
 }

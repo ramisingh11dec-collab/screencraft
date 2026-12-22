@@ -20,15 +20,16 @@ No watermarks. No time limits. No subscriptions. Everything records, edits, and 
 | **Magnetic Multi-Clip Timeline** | Split (`S`), drag-and-drop reorder, append MP4/WebM/MOV clips, trim edges, per-clip speed & mute | Paid / Separate editor |
 | **Framed Studio Slides** | Rounded Studio cards matching your backdrop (`Title`, `Chapter`, `Clean`, `Framed` / `Full Bleed`) | Paid / Not included |
 | **Custom Area Dragger** | Transparent OS marquee with live Retina/logical px readout & 16:9 / 9:16 / 1:1 locks | Paid |
-| **Export Engine** | Hardware-accelerated local **H.264 MP4 & VP9 WebM** via WebCodecs (`$0` server cost) | Slow cloud queue or FFmpeg bloat |
+| **Export Engine** | Hardware-accelerated local **H.264 MP4, VP9 WebM & Animated GIF** via WebCodecs (`$0` server cost) | Slow cloud queue or FFmpeg bloat |
+| **In-Page Extension Suite** | 1-click tab capture, frosted-glass floating toolbar, **Live Draw & Auto-Fade Laser**, **1-Click Privacy Blur**, **Cursor Spotlight**, Push-to-Talk (`Alt`), & Webcam Bubble | Paid or separate recorder |
 
 ---
 
 ## Try It Free (Browser, Chrome/Edge Extension, or Native Desktop)
 
-1. **Instant Browser Studio (0-Install):** Open **[ramisingh11dec-collab.github.io/screencraft](https://ramisingh11dec-collab.github.io/screencraft/)**, drop any MP4/WebM/MOV or record your screen right in Chrome/Edge, add Studio Backdrops, Zooms, Slides & Splits, and export MP4 locally.
-2. **Chrome / Edge / Brave Extension (MV3 — Auto-Zoom on Any Tab):** Download **[ScreenCraft-Chrome-Edge-Extension-v0.1.0.zip](https://github.com/ramisingh11dec-collab/screencraft/releases/download/v0.1.0/ScreenCraft-Chrome-Edge-Extension-v0.1.0.zip)** (unzip → `chrome://extensions` or `edge://extensions` → enable **Developer mode** → **Load unpacked**). Tracks DOM clicks at 60 Hz inside your recorded tab for automatic smooth zooms with zero OS permissions! *(See [Privacy Policy](https://ramisingh11dec-collab.github.io/screencraft/privacy.html).)*
-3. **Native Desktop App (Mac / Windows / Linux):** Download the latest installer from **[GitHub Releases](https://github.com/ramisingh11dec-collab/screencraft/releases/latest)** for global 60 Hz mouse auto-zoom across every OS app, floating recording overlay HUD, custom area marquee dragger, menu bar tray (`⌘⇧2` / `Ctrl+Shift+2`), and local 4K disk streaming.
+1. **Instant Browser Studio (0-Install):** Open **[ramisingh11dec-collab.github.io/screencraft](https://ramisingh11dec-collab.github.io/screencraft/)**, drop any MP4/WebM/MOV or record your screen right in Chrome/Edge, add Studio Backdrops, Zooms, Slides & Splits, and export MP4, WebM, or Animated GIF locally.
+2. **Chrome / Edge / Brave Extension (MV3 — v0.2.0 In-Page Studio Suite):** Download **[ScreenCraft-Chrome-Edge-Extension-v0.2.0.zip](https://github.com/ramisingh11dec-collab/screencraft/releases/download/v0.2.0/ScreenCraft-Chrome-Edge-Extension-v0.2.0.zip)** (unzip → `chrome://extensions` or `edge://extensions` → enable **Developer mode** → **Load unpacked**). Features 1-click zero-tab-switch tab capture, frosted-glass floating dock, live drawing & laser pointer, 1-click DOM Privacy Blur, Cursor Spotlight, Push-to-Talk, and 60 Hz click auto-zoom with zero OS permissions! *(See [Privacy Policy](https://ramisingh11dec-collab.github.io/screencraft/privacy.html).)*
+3. **Native Desktop App (Mac / Windows / Linux):** Download the latest installer from **[GitHub Releases](https://github.com/ramisingh11dec-collab/screencraft/releases/latest)** for global 60 Hz mouse auto-zoom across every OS app, floating recording overlay HUD, custom area marquee dragger, Mic & Camera device pickers, menu bar tray (`⌘⇧2` / `Ctrl+Shift+2`), and local 4K disk streaming.
 
 ### Opening Free Community Builds (Ad-Hoc Signed)
 Because ScreenCraft is 100% free and open-source (MIT) without paid OS developer certificates yet:
@@ -58,7 +59,7 @@ npm run dev
 # Or run the zero-install Web Studio directly in Chrome/Edge
 npx vite
 
-# Verify TypeScript, unit tests (9/9), and Electron end-to-end suite (6/6)
+# Verify TypeScript, unit tests (13/13), and Electron end-to-end suite (8/8)
 npm run typecheck
 npm test
 npm run test:e2e

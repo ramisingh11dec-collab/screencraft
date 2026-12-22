@@ -23,6 +23,7 @@ import type {
   ZoomBlock,
 } from '@shared/types';
 import { renderSlideFrame, renderStudioFrame } from './compositor';
+import { exportProjectToGif } from './gifExporter';
 import { getOutputDimensions } from './presets';
 import { buildSmoothedCursorTrack } from './springCursor';
 import {
@@ -112,6 +113,10 @@ export async function exportProjectOffline(
   const { project, clips, style, zoomBlocks, config, onProgress, signal } = params;
   if (clips.length === 0) {
     throw new Error('Timeline has no clips to export.');
+  }
+
+  if (config.format === 'gif') {
+    return exportProjectToGif(params);
   }
 
   const { width, height } = getOutputDimensions(style.aspectRatio, config.resolution);

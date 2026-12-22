@@ -111,10 +111,12 @@ jobs:
             ## ScreenCraft — 100% Free Auto-Zoom Screen Recorder & Multi-Clip Studio
 
             - **100% Free Forever · Zero Watermarks · Runs 100% Offline**
-            - Automatic click & dwell **Auto-Zoom** (`uiohook-napi` 60 Hz telemetry)
+            - **In-Page Chrome/Edge Extension Suite (v0.2.0):** 1-click zero-tab-switch tab capture, Apple HIG frosted-glass floating toolbar, live Pen/Highlighter/Arrow/Box/Auto-Fade Laser annotations, 1-click live DOM Privacy Blur, Cursor Spotlight FX, Push-to-Talk (`Alt`), and draggable webcam bubble
+            - Automatic click & dwell **Auto-Zoom** (`uiohook-napi` 60 Hz desktop telemetry + 60 Hz DOM tab telemetry)
             - **Magnetic Multi-Clip Timeline**: Split (`S`), drag-and-drop reorder, append MP4/WebM/MOV clips, trim edges, per-clip speed & mute
             - **Framed Studio Slides** matching your recording backdrop & rounded glass card
-            - **Hardware-Accelerated Local 4K/1080p MP4 & WebM Export** via Mediabunny + WebCodecs
+            - **Hardware-Accelerated Local 4K/1080p MP4, WebM & Animated GIF Export** via Mediabunny + WebCodecs + `gifenc`
+            - **Mic & Camera Device Pickers** in both Studio & Extension Popup
 
             ### Quick Install Notes (Free Community Build — Ad-Hoc Signed)
             - **macOS:** Open the `.dmg` and drag **ScreenCraft.app** into **/Applications** (do not run directly from the mounted DMG), then **Right-click → Open** on first launch. Grant **Screen Recording** & **Accessibility** in *System Settings → Privacy & Security* and click **Quit & Relaunch** inside ScreenCraft.

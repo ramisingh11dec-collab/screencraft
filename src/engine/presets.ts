@@ -97,11 +97,18 @@ export const DEFAULT_STUDIO_STYLE: StudioStyle = {
 
 export function getOutputDimensions(
   aspectRatio: StudioStyle['aspectRatio'],
-  resolution: '720p' | '1080p' | '4k',
+  resolution: '480p' | '720p' | '1080p' | '4k',
 ): { width: number; height: number } {
   const base =
     ASPECT_RATIO_PRESETS.find((p) => p.id === aspectRatio) ?? ASPECT_RATIO_PRESETS[0];
-  const scale = resolution === '4k' ? 2 : resolution === '720p' ? 2 / 3 : 1;
+  const scale =
+    resolution === '4k'
+      ? 2
+      : resolution === '720p'
+        ? 2 / 3
+        : resolution === '480p'
+          ? 4 / 9
+          : 1;
   // Ensure even dimensions for H.264/AVC WebCodecs encoder compatibility
   const even = (n: number) => Math.max(2, Math.round(n / 2) * 2);
   return {
