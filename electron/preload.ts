@@ -28,6 +28,7 @@ const api: ElectronAPI = {
   },
   showOverlay: (options) => ipcRenderer.invoke('overlay:show', options),
   hideOverlay: (options) => ipcRenderer.invoke('overlay:hide', options),
+  setOverlayDrawMode: (enabled) => ipcRenderer.invoke('overlay:set-draw-mode', enabled),
   updateOverlayState: (state) => ipcRenderer.send('overlay:update-state', state),
   sendOverlayCommand: (command) => ipcRenderer.send('overlay:command', command),
   onOverlayState: (cb) => {

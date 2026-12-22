@@ -244,6 +244,8 @@ async function runSuite() {
     mockScreenPermission = 'denied';
     mockIsRunningFromDmg = true;
     await mainWin.loadFile(path.join(projectRoot, 'dist/index.html'));
+    await mainWin.webContents.executeJavaScript('window.localStorage.clear()');
+    await mainWin.loadFile(path.join(projectRoot, 'dist/index.html'));
     await sleep(600);
     const check = await mainWin.webContents.executeJavaScript(`(() => {
       const txt = document.body.innerText;
@@ -1150,9 +1152,9 @@ async function runSuite() {
       const keyBlurred = keyEl.getAttribute('data-screencraft-blurred') === '1';
       const blurredCountMid = api.getState().blurredCount;
 
-      // 3. Open Draw palette -> draw Pen stroke across Retina canvas -> verify non-empty canvas -> Undo
-      const drawBtn = shadow.querySelector('[data-cmd="draw-toggle"]');
-      drawBtn.click();
+      // 3. Click 1-click Highlight button -> draw Highlighter stroke -> verify Undo + Redo + Text + Eraser!
+      const hlBtn = shadow.querySelector('[data-cmd="highlight-quick"]');
+      hlBtn.click();
       await new Promise(r => setTimeout(r, 80));
 
       const canvas = shadow.querySelector('canvas.sc-canvas');
@@ -1162,6 +1164,7 @@ async function runSuite() {
       canvas.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, clientX: 480, clientY: 280, button: 0 }));
       await new Promise(r => setTimeout(r, 60));
 
+      api.addText(220, 180, 'Important step');
       const strokeCountAfterDraw = api.getState().strokeCount;
       const ctx = canvas.getContext('2d');
       const px = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
@@ -1171,16 +1174,21 @@ async function runSuite() {
       }
 
       shadow.querySelector('[data-draw-action="undo"]').click();
-      await new Promise(r => setTimeout(r, 50));
+      await new Promise(r => setTimeout(r, 40));
       const strokeCountAfterUndo = api.getState().strokeCount;
+      shadow.querySelector('[data-draw-action="redo"]').click();
+      await new Promise(r => setTimeout(r, 40));
+      const strokeCountAfterRedo = api.getState().strokeCount;
 
-      // 4. Cycle Cursor FX until Spotlight is active
+      // 4. Cycle Cursor FX until Spotlight is active and verify readable label!
       const fxBtn = shadow.querySelector('[data-cmd="cursor-fx"]');
       fxBtn.click(); // halo
+      const haloLabel = shadow.querySelector('.sc-fx-label')?.textContent?.trim();
       fxBtn.click(); // spotlight
       await new Promise(r => setTimeout(r, 50));
       const spotlightEl = shadow.querySelector('.sc-spotlight');
       const spotlightActive = Boolean(spotlightEl && getComputedStyle(spotlightEl).display === 'block');
+      const spotlightLabel = shadow.querySelector('.sc-fx-label')?.textContent?.trim();
       const fxMode = api.getState().cursorFx;
 
       const clickTelemetryCount = emitted.filter((m) => m.type === 'SC_TELEMETRY_EVENT' && m.event?.type === 'click').length;
@@ -1199,6 +1207,9 @@ async function runSuite() {
         strokeCountAfterDraw,
         drawnPixels,
         strokeCountAfterUndo,
+        strokeCountAfterRedo,
+        haloLabel,
+        spotlightLabel,
         spotlightActive,
         fxMode,
         emailRestoredAfterStop: emailEl.getAttribute('data-screencraft-blurred') === null,
@@ -1216,16 +1227,86 @@ async function runSuite() {
       `Live Privacy Blur failed: ${JSON.stringify(suiteResult)}`,
     );
     assert(
-      suiteResult.strokeCountAfterDraw === 1 && suiteResult.drawnPixels > 20 && suiteResult.strokeCountAfterUndo === 0,
-      `Live Draw / Undo canvas check failed: ${JSON.stringify(suiteResult)}`,
+      suiteResult.strokeCountAfterDraw === 2 && suiteResult.drawnPixels > 20 && suiteResult.strokeCountAfterUndo === 1 && suiteResult.strokeCountAfterRedo === 2,
+      `Live Highlight / Text / Undo / Redo canvas check failed: ${JSON.stringify(suiteResult)}`,
     );
     assert(
-      suiteResult.spotlightActive && suiteResult.fxMode === 'spotlight',
+      suiteResult.spotlightActive && suiteResult.fxMode === 'spotlight' && suiteResult.haloLabel === 'Halo' && suiteResult.spotlightLabel === 'Spotlight',
       `Cursor Spotlight FX failed: ${JSON.stringify(suiteResult)}`,
     );
     assert(
       suiteResult.emailRestoredAfterStop && suiteResult.keyRestoredAfterStop && suiteResult.hostRemovedAfterStop,
       `Overlay teardown failed to restore blurred elements / remove host: ${JSON.stringify(suiteResult)}`,
+    );
+  });
+
+  // ---------------------------------------------------------------------------
+  // Test 9: Studio Editor Live Highlight, Privacy Blur, Cursor Halo & Spotlight
+  // ---------------------------------------------------------------------------
+  await testCase('9. Studio Editor Live Highlight, Privacy Blur & Cursor Highlight Halo / Spotlight', async () => {
+    // Close ExportModal if still open from Test 7
+    await mainWin.webContents.executeJavaScript(`(() => {
+      const closeBtn = [...document.querySelectorAll('button')].find(b => b.querySelector('svg.lucide-x'));
+      closeBtn?.click();
+    })()`);
+    await sleep(180);
+
+    // Select a video clip so canvas drawing tools are active
+    await mainWin.webContents.executeJavaScript(`(() => {
+      const vidClip = document.querySelector('[data-clip-kind="video"]');
+      vidClip?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 }));
+      vidClip?.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, button: 0 }));
+    })()`);
+    await sleep(180);
+
+    const studioToolsRes = await mainWin.webContents.executeJavaScript(`(async () => {
+      const bar = document.querySelector('[data-testid="studio-annotation-bar"]');
+      if (!bar) throw new Error('Studio annotation bar missing');
+
+      // 1. Draw Highlight stroke on canvas
+      bar.querySelector('[data-studio-tool="highlight"]').click();
+      await new Promise(r => setTimeout(r, 80));
+      const canvas = document.querySelector('canvas');
+      const r = canvas.getBoundingClientRect();
+      canvas.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, clientX: r.left + r.width * 0.3, clientY: r.top + r.height * 0.4, button: 0 }));
+      canvas.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: r.left + r.width * 0.65, clientY: r.top + r.height * 0.45, button: 0 }));
+      canvas.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, clientX: r.left + r.width * 0.65, clientY: r.top + r.height * 0.45, button: 0 }));
+      await new Promise(r => setTimeout(r, 80));
+
+      // 2. Draw Privacy Blur box on canvas
+      bar.querySelector('[data-studio-tool="blur"]').click();
+      await new Promise(r => setTimeout(r, 80));
+      canvas.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, clientX: r.left + r.width * 0.25, clientY: r.top + r.height * 0.55, button: 0 }));
+      canvas.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: r.left + r.width * 0.55, clientY: r.top + r.height * 0.72, button: 0 }));
+      canvas.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, clientX: r.left + r.width * 0.55, clientY: r.top + r.height * 0.72, button: 0 }));
+      await new Promise(r => setTimeout(r, 100));
+
+      // Switch to Draw inspector tab and confirm Overlays (2)
+      const drawTab = [...document.querySelectorAll('aside button')].find(b => b.textContent.trim() === 'Draw');
+      drawTab?.click();
+      await new Promise(r => setTimeout(r, 120));
+      const hasTwoOverlays = document.body.innerText.toLowerCase().includes('overlays (2)');
+
+      // Switch to Cursor tab -> verify Highlight Cursor Halo & Cursor Spotlight toggles exist & toggle ON!
+      const cursorTab = [...document.querySelectorAll('aside button')].find(b => b.textContent.trim() === 'Cursor');
+      cursorTab?.click();
+      await new Promise(r => setTimeout(r, 100));
+      const hasHaloText = document.body.innerText.includes('Highlight Cursor Halo');
+      const hasSpotlightText = document.body.innerText.includes('Cursor Spotlight');
+      const switches = [...document.querySelectorAll('aside button[role="switch"]')];
+      switches[2]?.click(); // Highlight Cursor Halo ON
+      switches[3]?.click(); // Cursor Spotlight ON
+      await new Promise(r => setTimeout(r, 120));
+      const haloChecked = switches[2]?.getAttribute('aria-checked');
+      const spotlightChecked = switches[3]?.getAttribute('aria-checked');
+
+      return { hasTwoOverlays, hasHaloText, hasSpotlightText, haloChecked, spotlightChecked };
+    })()`);
+
+    assert(studioToolsRes.hasTwoOverlays, `Studio canvas Highlight + Privacy Blur did not register 2 overlays: ${JSON.stringify(studioToolsRes)}`);
+    assert(
+      studioToolsRes.hasHaloText && studioToolsRes.hasSpotlightText && studioToolsRes.haloChecked === 'true' && studioToolsRes.spotlightChecked === 'true',
+      `Studio Cursor Halo / Spotlight toggles failed: ${JSON.stringify(studioToolsRes)}`,
     );
   });
 

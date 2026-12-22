@@ -90,6 +90,34 @@ describe('v0.2.0 In-Page AnnotationStore', () => {
     store.clear();
     expect(store.getAllStrokes().length).toBe(0);
   });
+
+  it('supports circle, text callouts, eraser hit-testing, and full Undo/Redo stack', () => {
+    const store = new AnnotationStore();
+
+    store.startStroke('circle', '#30d158', 100, 100, 2000, 'lg');
+    store.appendPoint(220, 200, 2020);
+    const circle = store.finishStroke();
+    expect(circle?.tool).toBe('circle');
+    expect(circle?.points.length).toBe(2);
+
+    const txt = store.addTextStroke('#ffd60a', 320, 140, 'Click here!', 2100, 'md');
+    expect(txt?.text).toBe('Click here!');
+    expect(store.getAllStrokes().length).toBe(2);
+
+    // Undo then Redo restores text stroke
+    expect(store.canUndo()).toBe(true);
+    expect(store.undo()).toBe(true);
+    expect(store.getAllStrokes().length).toBe(1);
+    expect(store.canRedo()).toBe(true);
+    expect(store.redo()).toBe(true);
+    expect(store.getAllStrokes().length).toBe(2);
+
+    // Eraser removes text callout at (340, 140) and can be undone via redo()
+    expect(store.eraseAt(340, 140, 16)).toBe(true);
+    expect(store.getAllStrokes().map((s) => s.tool)).toEqual(['circle']);
+    expect(store.redo()).toBe(true);
+    expect(store.getAllStrokes().length).toBe(2);
+  });
 });
 
 describe('v0.2.0 Extension Telemetry Bridge', () => {

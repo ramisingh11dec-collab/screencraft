@@ -9,6 +9,7 @@ interface ActiveSession {
   targetTabTitle?: string;
   micEnabled: boolean;
   micDeviceId?: string;
+  camDeviceId?: string;
   systemAudioEnabled: boolean;
   countdownEnabled: boolean;
   pushToTalk: boolean;
@@ -109,6 +110,7 @@ async function beginOffscreenMediaCapture(): Promise<void> {
     micEnabled: session.micEnabled && !res.warning,
     pushToTalk: session.pushToTalk,
     webcamEnabled: session.webcamEnabled,
+    camDeviceId: session.camDeviceId,
     warning: res.warning,
   });
 }
@@ -126,6 +128,7 @@ chrome.runtime.onMessage.addListener((msg: any, sender: any, sendResponse: (res?
         session.targetTabTitle = msg.targetTabTitle || 'Tab Recording';
         session.micEnabled = Boolean(msg.micEnabled);
         session.micDeviceId = msg.micDeviceId || undefined;
+        session.camDeviceId = msg.camDeviceId || undefined;
         session.systemAudioEnabled = Boolean(msg.systemAudioEnabled);
         session.countdownEnabled = Boolean(msg.countdownEnabled);
         session.pushToTalk = Boolean(msg.pushToTalk);
@@ -138,6 +141,7 @@ chrome.runtime.onMessage.addListener((msg: any, sender: any, sendResponse: (res?
             micEnabled: session.micEnabled,
             pushToTalk: session.pushToTalk,
             webcamEnabled: session.webcamEnabled,
+            camDeviceId: session.camDeviceId,
           });
         } else {
           await beginOffscreenMediaCapture();

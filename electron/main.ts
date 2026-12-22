@@ -70,8 +70,8 @@ function createOverlayWindow(): BrowserWindow {
   }
 
   const primary = screen.getPrimaryDisplay();
-  const overlayW = 560;
-  const overlayH = 104;
+  const overlayW = 680;
+  const overlayH = 108;
   const x = Math.round(primary.workArea.x + (primary.workArea.width - overlayW) / 2);
   const y = Math.round(primary.workArea.y + primary.workArea.height - overlayH - 22);
 
@@ -602,6 +602,27 @@ function registerIpcHandlers(): void {
         mainWindow.show();
         mainWindow.focus();
       }
+    }
+  });
+
+  ipcMain.handle('overlay:set-draw-mode', (_event, enabled: boolean) => {
+    if (!overlayWindow || overlayWindow.isDestroyed()) return;
+    const primary = screen.getPrimaryDisplay();
+    if (enabled) {
+      // Expand transparent overlay to full display & allow drawings/highlights to appear in capture
+      overlayWindow.setContentProtection(false);
+      overlayWindow.setBounds(primary.bounds);
+      overlayWindow.setAlwaysOnTop(true, 'screen-saver');
+      overlayWindow.show();
+      overlayWindow.focus();
+    } else {
+      const overlayW = 680;
+      const overlayH = 108;
+      const x = Math.round(primary.workArea.x + (primary.workArea.width - overlayW) / 2);
+      const y = Math.round(primary.workArea.y + primary.workArea.height - overlayH - 22);
+      overlayWindow.setContentProtection(true);
+      overlayWindow.setBounds({ x, y, width: overlayW, height: overlayH });
+      overlayWindow.showInactive();
     }
   });
 

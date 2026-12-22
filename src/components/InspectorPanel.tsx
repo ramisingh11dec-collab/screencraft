@@ -4,22 +4,31 @@ import {
   AlignLeft,
   ArrowLeft,
   ArrowRight,
+  ArrowUpRight,
   Camera,
+  Circle,
+  EyeOff,
   Film,
+  Highlighter,
   Layers,
   MousePointer2,
   Palette,
+  Pencil,
   RotateCcw,
   Scissors,
   Sparkles,
+  Square,
+  Trash2,
+  Type,
   ZoomIn,
 } from 'lucide-react';
 import type { SlideCardLayout, SlideVariant, WebcamCorner } from '@shared/types';
 import { clampCameraCenter } from '@/engine/autoZoom';
 import { BACKDROP_PRESETS } from '@/engine/presets';
+import { getTotalTimelineDurationMs } from '@/engine/timelineMapper';
 import { useEditorStore } from '@/store/useEditorStore';
 
-type TabId = 'frame' | 'cursor' | 'webcam';
+type TabId = 'frame' | 'annotate' | 'cursor' | 'webcam';
 
 interface InspectorPanelProps {
   onNotify?: (msg: string) => void;
@@ -36,8 +45,13 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ onNotify }) => {
   const style = useEditorStore((s) => s.style);
   const clips = useEditorStore((s) => s.clips);
   const zoomBlocks = useEditorStore((s) => s.zoomBlocks);
+  const annotations = useEditorStore((s) => s.annotations);
   const selectedBlockId = useEditorStore((s) => s.selectedBlockId);
   const selectedClipId = useEditorStore((s) => s.selectedClipId);
+  const selectedAnnotationId = useEditorStore((s) => s.selectedAnnotationId);
+  const activeDrawTool = useEditorStore((s) => s.activeDrawTool);
+  const activeDrawColor = useEditorStore((s) => s.activeDrawColor);
+  const activeDrawThickness = useEditorStore((s) => s.activeDrawThickness);
   const hasWebcam = useEditorStore((s) => Boolean(s.project?.webcamVideoUrl));
 
   const updateStyle = useEditorStore((s) => s.updateStyle);
@@ -48,6 +62,16 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ onNotify }) => {
   const reorderClip = useEditorStore((s) => s.reorderClip);
   const splitAtPlayhead = useEditorStore((s) => s.splitAtPlayhead);
   const rerunAutoZoom = useEditorStore((s) => s.rerunAutoZoom);
+  const updateAnnotation = useEditorStore((s) => s.updateAnnotation);
+  const deleteAnnotation = useEditorStore((s) => s.deleteAnnotation);
+  const clearAnnotations = useEditorStore((s) => s.clearAnnotations);
+  const setSelectedAnnotationId = useEditorStore((s) => s.setSelectedAnnotationId);
+  const setActiveDrawTool = useEditorStore((s) => s.setActiveDrawTool);
+  const setActiveDrawColor = useEditorStore((s) => s.setActiveDrawColor);
+  const setActiveDrawThickness = useEditorStore((s) => s.setActiveDrawThickness);
+
+  const totalTimelineMs = Math.max(1000, getTotalTimelineDurationMs(clips));
+  const selectedAnnotation = annotations.find((a) => a.id === selectedAnnotationId) ?? null;
 
   const selectedBlock = zoomBlocks.find((b) => b.id === selectedBlockId) ?? null;
   const selectedClipIndex = selectedClipId
@@ -67,12 +91,18 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ onNotify }) => {
   return (
     <aside className="flex w-80 shrink-0 flex-col border-l border-white/8 bg-[#0e1016]">
       {/* Tabs */}
-      <div className="grid grid-cols-3 gap-1 border-b border-white/8 p-2">
+      <div className="grid grid-cols-4 gap-1 border-b border-white/8 p-2">
         <TabButton
           active={tab === 'frame'}
           onClick={() => setTab('frame')}
           icon={<Palette className="h-3.5 w-3.5" />}
           label="Backdrop"
+        />
+        <TabButton
+          active={tab === 'annotate'}
+          onClick={() => setTab('annotate')}
+          icon={<Highlighter className="h-3.5 w-3.5" />}
+          label="Draw"
         />
         <TabButton
           active={tab === 'cursor'}
@@ -560,6 +590,213 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ onNotify }) => {
           </>
         )}
 
+        {tab === 'annotate' && (
+          <div className="space-y-4">
+            <div>
+              <h4 className="mb-2 text-[11px] font-bold uppercase tracking-wider text-zinc-400">
+                Canvas Tools (Draw Directly on Video)
+              </h4>
+              <div className="grid grid-cols-2 gap-1.5">
+                {(
+                  [
+                    { id: 'highlight', label: 'Highlighter', icon: <Highlighter className="h-3.5 w-3.5" /> },
+                    { id: 'pen', label: 'Freehand Pen', icon: <Pencil className="h-3.5 w-3.5" /> },
+                    { id: 'arrow', label: 'Arrow Callout', icon: <ArrowUpRight className="h-3.5 w-3.5" /> },
+                    { id: 'box', label: 'Highlight Box', icon: <Square className="h-3.5 w-3.5" /> },
+                    { id: 'circle', label: 'Circle / Oval', icon: <Circle className="h-3.5 w-3.5" /> },
+                    { id: 'text', label: 'Text Label', icon: <Type className="h-3.5 w-3.5" /> },
+                    { id: 'blur', label: 'Privacy Blur', icon: <EyeOff className="h-3.5 w-3.5" /> },
+                    { id: 'select', label: 'Pointer / Done', icon: <MousePointer2 className="h-3.5 w-3.5" /> },
+                  ] as const
+                ).map((t) => (
+                  <button
+                    key={t.id}
+                    onClick={() => setActiveDrawTool(t.id)}
+                    className={`flex items-center gap-1.5 rounded-xl border px-2.5 py-2 text-[11px] font-semibold transition active:scale-95 ${
+                      activeDrawTool === t.id
+                        ? 'border-[#ff5e3a] bg-[#ff5e3a]/20 text-white'
+                        : 'border-white/8 bg-white/4 text-zinc-300 hover:bg-white/10 hover:text-white'
+                    }`}
+                  >
+                    {t.icon}
+                    <span className="truncate">{t.label}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-medium text-zinc-400">Ink Color</span>
+                <div className="flex items-center gap-1.5">
+                  {['#ffd60a', '#ff5e3a', '#30d158', '#0a84ff', '#bf5af2', '#ffffff'].map((hex) => (
+                    <button
+                      key={hex}
+                      onClick={() => setActiveDrawColor(hex)}
+                      style={{ backgroundColor: hex }}
+                      className={`h-5 w-5 rounded-full border transition active:scale-90 ${
+                        activeDrawColor === hex
+                          ? 'scale-110 border-white ring-2 ring-[#ff5e3a]'
+                          : 'border-white/20'
+                      }`}
+                    />
+                  ))}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-3 gap-1.5">
+                {(['sm', 'md', 'lg'] as const).map((sz) => (
+                  <button
+                    key={sz}
+                    onClick={() => setActiveDrawThickness(sz)}
+                    className={`rounded-xl border py-1.5 text-[11px] font-semibold capitalize ${
+                      activeDrawThickness === sz
+                        ? 'border-[#ff5e3a] bg-[#ff5e3a]/20 text-white'
+                        : 'border-white/8 bg-white/4 text-zinc-400 hover:text-white'
+                    }`}
+                  >
+                    {sz === 'sm' ? 'Thin' : sz === 'md' ? 'Medium' : 'Bold'}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {selectedAnnotation && (
+              <div className="space-y-2.5 rounded-2xl border border-amber-400/35 bg-amber-400/8 p-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold capitalize text-amber-300">
+                    Selected {selectedAnnotation.kind}
+                  </span>
+                  <button
+                    onClick={() => deleteAnnotation(selectedAnnotation.id)}
+                    className="text-[11px] font-medium text-red-300 hover:text-red-200"
+                  >
+                    Remove
+                  </button>
+                </div>
+
+                {selectedAnnotation.kind === 'text' && (
+                  <input
+                    value={selectedAnnotation.text ?? ''}
+                    onChange={(e) =>
+                      updateAnnotation(selectedAnnotation.id, { text: e.target.value })
+                    }
+                    className="w-full rounded-xl border border-white/10 bg-black/50 px-2.5 py-1.5 text-xs text-white outline-none focus:border-amber-400"
+                  />
+                )}
+
+                {selectedAnnotation.kind === 'blur' && (
+                  <SliderField
+                    label="Blur Strength"
+                    value={`${selectedAnnotation.blurRadius ?? 14}px`}
+                    min={6}
+                    max={28}
+                    step={1}
+                    raw={selectedAnnotation.blurRadius ?? 14}
+                    onChange={(v) => updateAnnotation(selectedAnnotation.id, { blurRadius: v })}
+                  />
+                )}
+
+                <SliderField
+                  label="Visible From"
+                  value={formatSec(selectedAnnotation.startMs)}
+                  min={0}
+                  max={Math.max(500, totalTimelineMs - 300)}
+                  step={100}
+                  raw={selectedAnnotation.startMs}
+                  onChange={(v) => updateAnnotation(selectedAnnotation.id, { startMs: v })}
+                />
+                <SliderField
+                  label="Visible Until"
+                  value={formatSec(selectedAnnotation.endMs)}
+                  min={Math.min(totalTimelineMs, selectedAnnotation.startMs + 200)}
+                  max={totalTimelineMs}
+                  step={100}
+                  raw={selectedAnnotation.endMs}
+                  onChange={(v) => updateAnnotation(selectedAnnotation.id, { endMs: v })}
+                />
+                <button
+                  onClick={() =>
+                    updateAnnotation(selectedAnnotation.id, { startMs: 0, endMs: totalTimelineMs })
+                  }
+                  className="w-full rounded-xl border border-white/10 bg-black/40 py-1.5 text-[11px] font-semibold text-zinc-200 hover:bg-white/10"
+                >
+                  Show for Full Video
+                </button>
+              </div>
+            )}
+
+            <div className="border-t border-white/8 pt-3">
+              <div className="mb-2 flex items-center justify-between">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">
+                  Overlays ({annotations.length})
+                </span>
+                {annotations.length > 0 && (
+                  <button
+                    onClick={() => {
+                      clearAnnotations();
+                      onNotify?.('Cleared all annotations');
+                    }}
+                    className="text-[11px] font-medium text-red-300 hover:text-red-200"
+                  >
+                    Clear All
+                  </button>
+                )}
+              </div>
+
+              {annotations.length === 0 ? (
+                <p className="rounded-xl border border-dashed border-white/10 bg-black/30 p-3 text-[11px] leading-relaxed text-zinc-400">
+                  Pick <strong className="text-zinc-200">Highlight</strong>,{' '}
+                  <strong className="text-zinc-200">Arrow</strong>,{' '}
+                  <strong className="text-zinc-200">Text</strong>, or{' '}
+                  <strong className="text-zinc-200">Privacy Blur</strong> above and drag right on
+                  the video preview. Every annotation tracks Auto-Zoom and exports into MP4 &amp; GIF.
+                </p>
+              ) : (
+                <div className="space-y-1.5">
+                  {annotations.map((ann) => (
+                    <div
+                      key={ann.id}
+                      onClick={() => setSelectedAnnotationId(ann.id, true)}
+                      className={`flex cursor-pointer items-center justify-between rounded-xl border px-2.5 py-2 text-xs transition ${
+                        selectedAnnotationId === ann.id
+                          ? 'border-amber-400/50 bg-amber-400/12 text-white'
+                          : 'border-white/8 bg-black/35 text-zinc-300 hover:bg-white/8'
+                      }`}
+                    >
+                      <div className="flex min-w-0 items-center gap-2">
+                        <span
+                          style={{
+                            backgroundColor: ann.kind === 'blur' ? '#0a84ff' : ann.color,
+                          }}
+                          className="h-2.5 w-2.5 shrink-0 rounded-full"
+                        />
+                        <span className="truncate font-semibold capitalize">
+                          {ann.kind === 'text' ? ann.text || 'Text' : ann.kind}
+                        </span>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-1.5 font-mono text-[10px] text-zinc-400">
+                        <span>
+                          {formatSec(ann.startMs)}–{formatSec(ann.endMs)}
+                        </span>
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            deleteAnnotation(ann.id);
+                          }}
+                          className="rounded p-0.5 text-zinc-500 hover:bg-red-500/20 hover:text-red-300"
+                        >
+                          <Trash2 className="h-3 w-3" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
         {tab === 'cursor' && (
           <div className="space-y-4">
             <div className="space-y-1.5">
@@ -637,6 +874,52 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ onNotify }) => {
               onChange={(checked) =>
                 updateStyle((d) => {
                   d.cursor.clickRipple = checked;
+                })
+              }
+            />
+
+            <ToggleRow
+              label="Highlight Cursor Halo"
+              checked={Boolean(style.cursor.highlightHalo)}
+              onChange={(checked) =>
+                updateStyle((d) => {
+                  d.cursor.highlightHalo = checked;
+                })
+              }
+            />
+
+            {style.cursor.highlightHalo && (
+              <div>
+                <label className="mb-1.5 block text-xs font-medium text-zinc-400">
+                  Highlight Halo Color
+                </label>
+                <div className="flex items-center gap-2">
+                  {['#ffd60a', '#ff7b54', '#14f195', '#38bdf8', '#bf5af2', '#ffffff'].map((hex) => (
+                    <button
+                      key={hex}
+                      onClick={() =>
+                        updateStyle((d) => {
+                          d.cursor.haloColor = hex;
+                        })
+                      }
+                      style={{ backgroundColor: hex }}
+                      className={`h-6 w-6 rounded-full border transition active:scale-90 ${
+                        (style.cursor.haloColor ?? '#ffd60a') === hex
+                          ? 'scale-110 border-white ring-2 ring-[#ff5e3a]'
+                          : 'border-white/20'
+                      }`}
+                    />
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <ToggleRow
+              label="Cursor Spotlight"
+              checked={Boolean(style.cursor.spotlight)}
+              onChange={(checked) =>
+                updateStyle((d) => {
+                  d.cursor.spotlight = checked;
                 })
               }
             />

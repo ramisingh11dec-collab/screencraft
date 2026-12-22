@@ -2,9 +2,10 @@
 declare const chrome: any;
 
 interface PopupPrefs {
-  mode: 'tab' | 'screen';
+  mode: 'tab' | 'screen' | 'camera';
   micEnabled: boolean;
   micDeviceId: string;
+  camDeviceId: string;
   systemAudioEnabled: boolean;
   webcamEnabled: boolean;
   countdownEnabled: boolean;
@@ -23,6 +24,7 @@ async function loadPrefs(): Promise<PopupPrefs> {
     mode: 'tab',
     micEnabled: true,
     micDeviceId: '',
+    camDeviceId: '',
     systemAudioEnabled: false,
     webcamEnabled: false,
     countdownEnabled: true,
@@ -44,30 +46,50 @@ async function savePrefs(prefs: PopupPrefs): Promise<void> {
   }
 }
 
-async function populateMicDevices(selectEl: HTMLSelectElement, prefs: PopupPrefs): Promise<void> {
+async function populateDevices(
+  micSelect: HTMLSelectElement,
+  camSelect: HTMLSelectElement,
+  prefs: PopupPrefs,
+): Promise<void> {
   try {
     if (!navigator.mediaDevices?.enumerateDevices) return;
     const devices = await navigator.mediaDevices.enumerateDevices();
     const mics = devices.filter((d) => d.kind === 'audioinput' && d.deviceId);
-    if (mics.length === 0) return;
+    const cams = devices.filter((d) => d.kind === 'videoinput' && d.deviceId);
 
-    selectEl.innerHTML = '';
-    const defaultOpt = document.createElement('option');
-    defaultOpt.value = '';
-    defaultOpt.textContent = 'System Default Microphone';
-    selectEl.appendChild(defaultOpt);
+    if (mics.length > 0) {
+      micSelect.innerHTML = '';
+      const def = document.createElement('option');
+      def.value = '';
+      def.textContent = 'System Default Microphone';
+      micSelect.appendChild(def);
+      mics.forEach((m, idx) => {
+        const opt = document.createElement('option');
+        opt.value = m.deviceId;
+        opt.textContent = m.label || `Microphone ${idx + 1}`;
+        if (m.deviceId === prefs.micDeviceId) opt.selected = true;
+        micSelect.appendChild(opt);
+      });
+      micSelect.style.display = prefs.micEnabled ? 'block' : 'none';
+    }
 
-    mics.forEach((m, idx) => {
-      const opt = document.createElement('option');
-      opt.value = m.deviceId;
-      opt.textContent = m.label || `Microphone ${idx + 1}`;
-      if (m.deviceId === prefs.micDeviceId) opt.selected = true;
-      selectEl.appendChild(opt);
-    });
-
-    selectEl.style.display = prefs.micEnabled ? 'block' : 'none';
+    if (cams.length > 0) {
+      camSelect.innerHTML = '';
+      const def = document.createElement('option');
+      def.value = '';
+      def.textContent = 'System Default Camera';
+      camSelect.appendChild(def);
+      cams.forEach((c, idx) => {
+        const opt = document.createElement('option');
+        opt.value = c.deviceId;
+        opt.textContent = c.label || `Camera ${idx + 1}`;
+        if (c.deviceId === prefs.camDeviceId) opt.selected = true;
+        camSelect.appendChild(opt);
+      });
+      camSelect.style.display = prefs.webcamEnabled || prefs.mode === 'camera' ? 'block' : 'none';
+    }
   } catch {
-    // Silent fallback to default mic
+    // Silent fallback to default devices
   }
 }
 
@@ -77,6 +99,7 @@ async function initPopup(): Promise<void> {
 
   const modeTabBtn = document.getElementById('mode-tab') as HTMLButtonElement;
   const modeScreenBtn = document.getElementById('mode-screen') as HTMLButtonElement;
+  const modeCameraBtn = document.getElementById('mode-camera') as HTMLButtonElement;
   const statusDot = document.getElementById('status-dot')!;
   const headingEl = document.getElementById('context-heading')!;
   const subEl = document.getElementById('context-sub')!;
@@ -86,6 +109,7 @@ async function initPopup(): Promise<void> {
   const swCountdown = document.getElementById('sw-countdown') as HTMLButtonElement;
   const swPtt = document.getElementById('sw-ptt') as HTMLButtonElement;
   const micSelect = document.getElementById('mic-select') as HTMLSelectElement;
+  const camSelect = document.getElementById('cam-select') as HTMLSelectElement;
   const btnStart = document.getElementById('btn-start') as HTMLButtonElement;
   const btnStudio = document.getElementById('btn-studio') as HTMLButtonElement;
   const errorBox = document.getElementById('error-box')!;
@@ -103,15 +127,19 @@ async function initPopup(): Promise<void> {
   const syncUi = () => {
     modeTabBtn.classList.toggle('active', prefs.mode === 'tab');
     modeScreenBtn.classList.toggle('active', prefs.mode === 'screen');
+    modeCameraBtn.classList.toggle('active', prefs.mode === 'camera');
 
     swMic.setAttribute('aria-checked', String(prefs.micEnabled));
     swAudio.setAttribute('aria-checked', String(prefs.systemAudioEnabled));
-    swCam.setAttribute('aria-checked', String(prefs.webcamEnabled));
+    swCam.setAttribute('aria-checked', String(prefs.mode === 'camera' ? true : prefs.webcamEnabled));
     swCountdown.setAttribute('aria-checked', String(prefs.countdownEnabled));
     swPtt.setAttribute('aria-checked', String(prefs.pushToTalk));
 
     if (micSelect.options.length > 1) {
       micSelect.style.display = prefs.micEnabled ? 'block' : 'none';
+    }
+    if (camSelect.options.length > 1) {
+      camSelect.style.display = prefs.webcamEnabled || prefs.mode === 'camera' ? 'block' : 'none';
     }
 
     if (prefs.mode === 'tab') {
@@ -124,18 +152,23 @@ async function initPopup(): Promise<void> {
           // Keep default
         }
         headingEl.textContent = `1-Click Record on ${host}`;
-        subEl.textContent = 'Includes floating toolbar, live draw, privacy blur & auto-zoom';
+        subEl.textContent = 'Highlight, Draw, Text, Privacy Blur, Spotlight & Auto-Zoom';
         btnStart.textContent = '● Record This Tab Now';
       } else {
         statusDot.classList.add('warn');
         headingEl.textContent = 'Browser system page';
-        subEl.textContent = 'Switch to a website tab or use Screen / Window mode';
+        subEl.textContent = 'Switch to a website tab or choose Screen / Camera mode';
         btnStart.textContent = '● Record Screen / Window';
       }
+    } else if (prefs.mode === 'camera') {
+      statusDot.classList.remove('warn');
+      headingEl.textContent = 'Camera-Only Studio Capture';
+      subEl.textContent = 'Record facecam with Studio backdrops, slides & MP4/GIF export';
+      btnStart.textContent = '● Record Camera Only';
     } else {
       statusDot.classList.remove('warn');
       headingEl.textContent = 'Capture Any Window or Display';
-      subEl.textContent = 'Pick any monitor or app window, then edit in ScreenCraft Studio';
+      subEl.textContent = 'Full screen, window, or custom area — with live toolbar & editor';
       btnStart.textContent = '● Choose Screen / Window';
     }
   };
@@ -147,6 +180,12 @@ async function initPopup(): Promise<void> {
   });
   modeScreenBtn.addEventListener('click', () => {
     prefs.mode = 'screen';
+    syncUi();
+    void savePrefs(prefs);
+  });
+  modeCameraBtn.addEventListener('click', () => {
+    prefs.mode = 'camera';
+    prefs.webcamEnabled = true;
     syncUi();
     void savePrefs(prefs);
   });
@@ -168,16 +207,24 @@ async function initPopup(): Promise<void> {
     prefs.micDeviceId = micSelect.value;
     void savePrefs(prefs);
   });
+  camSelect.addEventListener('change', () => {
+    prefs.camDeviceId = camSelect.value;
+    void savePrefs(prefs);
+  });
 
   syncUi();
-  void populateMicDevices(micSelect, prefs);
+  void populateDevices(micSelect, camSelect, prefs);
 
-  const openStudioTab = async (mode?: 'screen') => {
+  const openStudioTab = async (mode?: 'screen' | 'camera') => {
     await new Promise<void>((resolve) => {
       chrome.runtime.sendMessage(
         {
           type: 'SC_OPEN_STUDIO',
           mode,
+          targetTabId: canCaptureTab ? activeTab?.id : undefined,
+          targetTabTitle: activeTab?.title,
+          targetTabUrl: activeTab?.url,
+          trackClicks: canCaptureTab && mode === 'screen',
           micEnabled: prefs.micEnabled,
           systemAudioEnabled: prefs.systemAudioEnabled,
           countdownEnabled: prefs.countdownEnabled,
@@ -190,7 +237,21 @@ async function initPopup(): Promise<void> {
 
   btnStart.addEventListener('click', async () => {
     errorBox.style.display = 'none';
+    if (prefs.mode === 'camera') {
+      await openStudioTab('camera');
+      return;
+    }
     if (prefs.mode === 'screen' || !canCaptureTab || typeof activeTab?.id !== 'number') {
+      if (canCaptureTab && typeof activeTab?.id === 'number') {
+        try {
+          await chrome.scripting.executeScript({
+            target: { tabId: activeTab.id },
+            files: ['content-studio-overlay.js'],
+          });
+        } catch {
+          // Non-fatal if tab not scriptable
+        }
+      }
       await openStudioTab('screen');
       return;
     }
@@ -199,7 +260,6 @@ async function initPopup(): Promise<void> {
     btnStart.textContent = 'Starting…';
 
     try {
-      // 1. Obtain tabCapture streamId while activeTab user gesture is active!
       const streamId: string = await new Promise((resolve, reject) => {
         chrome.tabCapture.getMediaStreamId({ targetTabId: activeTab.id }, (id: string) => {
           if (chrome.runtime.lastError || !id) {
@@ -210,13 +270,11 @@ async function initPopup(): Promise<void> {
         });
       });
 
-      // 2. Inject Shadow-DOM Floating Studio Overlay (toolbar + draw + blur + cursor FX + 60Hz click telemetry)
       await chrome.scripting.executeScript({
         target: { tabId: activeTab.id },
         files: ['content-studio-overlay.js'],
       });
 
-      // 3. Hand off to background service worker -> on-page countdown -> offscreen MediaRecorder!
       const res = await new Promise<{ ok: boolean; error?: string }>((resolve) => {
         chrome.runtime.sendMessage(
           {

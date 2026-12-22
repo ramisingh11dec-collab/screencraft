@@ -150,7 +150,40 @@ export interface CursorConfig {
   smoothing: number; // 0 (raw) to 1 (buttery smooth spring)
   clickRipple: boolean;
   rippleColor: string;
+  /** Glowing highlight halo following the cursor (Screenity-style Cursor Highlight) */
+  highlightHalo?: boolean;
+  haloColor?: string;
+  /** Dim everything outside a bright circular spotlight around the cursor */
+  spotlight?: boolean;
   style: 'mac-dark' | 'mac-light' | 'minimal-ring';
+}
+
+export type EditorAnnotationKind =
+  | 'highlight'
+  | 'pen'
+  | 'arrow'
+  | 'box'
+  | 'circle'
+  | 'text'
+  | 'blur';
+
+export interface EditorAnnotationPoint {
+  /** Normalized [0, 1] relative to the video source frame (tracks Auto-Zoom cleanly) */
+  x: number;
+  y: number;
+}
+
+export interface EditorAnnotation {
+  id: string;
+  kind: EditorAnnotationKind;
+  /** Timeline output start/end in milliseconds */
+  startMs: number;
+  endMs: number;
+  color: string;
+  thickness: 'sm' | 'md' | 'lg';
+  points: EditorAnnotationPoint[];
+  text?: string;
+  blurRadius?: number;
 }
 
 export interface StudioStyle {
@@ -294,6 +327,7 @@ export interface ElectronAPI {
   onRegionSelectorInit: (cb: (metrics: DisplayMetrics) => void) => () => void;
   showOverlay: (options?: { hideMainWindow?: boolean }) => Promise<void>;
   hideOverlay: (options?: { restoreMainWindow?: boolean }) => Promise<void>;
+  setOverlayDrawMode?: (enabled: boolean) => Promise<void>;
   updateOverlayState: (state: OverlayState) => void;
   sendOverlayCommand: (command: OverlayCommand) => void;
   onOverlayState: (cb: (state: OverlayState) => void) => () => void;

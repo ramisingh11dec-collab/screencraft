@@ -9,7 +9,7 @@ Use the exact copy, URLs, and assets below to publish **ScreenCraft** to BOTH st
 ## 1. Upload Package & Visual Assets
 
 - **Extension ZIP (same file for Chrome & Edge):**
-  `release/ScreenCraft-Chrome-Edge-Extension-v0.2.0.zip`
+  `release/ScreenCraft-Chrome-Edge-Extension-v0.3.0.zip`
 - **Screenshots (`1280×800`, upload all 4):**
   - `release/store-assets/screenshot-1-autozoom.png`
   - `release/store-assets/screenshot-4-overlay.png`
@@ -28,8 +28,8 @@ Use the exact copy, URLs, and assets below to publish **ScreenCraft** to BOTH st
 **Name (44 chars, ≤ 45 / 75 limit):**
 `ScreenCraft — Free Auto-Zoom Screen Recorder`
 
-**Summary / Short Description (128 chars, ≤ 132 limit):**
-`Free auto-zoom screen recorder & editor with live draw, privacy blur, cursor spotlight, backdrops & local 4K MP4/GIF export.`
+**Summary / Short Description (125 chars, ≤ 132 limit):**
+`Free auto-zoom screen recorder & editor with live highlight, draw, text, privacy blur, spotlight & local 4K MP4/GIF export.`
 
 **Category:**
 `Productivity` (or `Workflow & Planning`)
@@ -45,9 +45,9 @@ ScreenCraft combines Screenity-grade in-page recording controls with a Screen St
 
 KEY FEATURES
 • 1-Click Zero-Tab-Switch Tab Capture: Start recording directly on your current page with an on-page 3-2-1 countdown and a sleek draggable frosted-glass control dock (Pause, Resume, Restart, Discard, Finish, Mic Mute, Push-to-Talk via Alt, and Auto-Hide).
-• Live In-Page Drawing & Laser Pointer: Annotate live webpages while recording using Pen, Highlighter, Auto-Fade Laser Pointer, Arrow, and Box tools in 5 colors with Undo & Clear.
+• Live In-Page Highlighting, Drawing & Text Callouts: Annotate live webpages while recording using Highlighter, Pen, Auto-Fade Laser Pointer, Arrow, Box, Circle/Oval, Text Callouts, and Eraser in 6 colors & 3 stroke sizes with Undo, Redo & Clear — plus non-destructive canvas annotations & Privacy Blur right inside the post-recording Studio Editor.
 • 1-Click Live Privacy Blur: Hover and click any sensitive element on a webpage (emails, API keys, billing numbers, names) to blur it live while scrolling — automatically restored when recording stops.
-• Live Cursor FX & Optional Webcam Bubble: Cycle between Click Ripples, Highlight Halo, and Focus Spotlight vignette, plus an optional draggable circular webcam bubble right on the page.
+• Live Cursor FX & Interactive Webcam Bubble: Cycle between Click Ripples, Highlight Halo, and Focus Spotlight vignette (both live and in Studio Editor!), plus Camera-Only mode and a draggable Webcam Bubble with Circle/Rounded shape, Mirror flip & Size controls.
 • Automatic Click Auto-Zoom: Captures your DOM clicks at 60 Hz during recording and automatically generates smooth 2.0× zoom glides — fully editable after recording.
 • Studio Backdrops, Magnetic Multi-Clip Timeline & Slides: Wrap recordings in polished gradients with rounded frames, split clips (S), drag-and-drop reorder, append MP4/WebM clips, and insert framed Title/Chapter slides.
 • Local 4K MP4, WebM & Animated GIF Export: Powered by WebCodecs + Mediabunny — export crisp 60 FPS H.264 MP4, VP9 WebM, or compact Animated GIFs for GitHub PRs, Slack, and Notion with zero watermarks.

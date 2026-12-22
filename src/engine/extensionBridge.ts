@@ -8,7 +8,7 @@ export interface ExtensionLaunchContext {
   targetTabTitle?: string;
   targetTabUrl?: string;
   canTrackClicks: boolean;
-  mode?: 'tab' | 'screen';
+  mode?: 'tab' | 'screen' | 'camera';
   mic?: boolean;
   sysAudio?: boolean;
   countdown?: boolean;
@@ -51,7 +51,10 @@ export function parseExtensionLaunchContext(): ExtensionLaunchContext {
   const targetTabUrl = params.get('tabUrl') || undefined;
   const canTrackClicks = params.get('trackClicks') === '1' && targetTabId !== undefined;
   const modeParam = params.get('mode');
-  const mode = modeParam === 'tab' || modeParam === 'screen' ? modeParam : undefined;
+  const mode =
+    modeParam === 'tab' || modeParam === 'screen' || modeParam === 'camera'
+      ? modeParam
+      : undefined;
   const parseBool = (key: string): boolean | undefined => {
     const v = params.get(key);
     if (v === '1') return true;

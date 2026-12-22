@@ -142,7 +142,9 @@ export const RecorderView: React.FC<RecorderViewProps> = ({ onOpenProject }) => 
 
   const [sources, setSources] = useState<CaptureSource[]>([]);
   const [selectedSourceId, setSelectedSourceId] = useState<string>('');
-  const [captureMode, setCaptureMode] = useState<'screen' | 'window' | 'region'>('screen');
+  const [captureMode, setCaptureMode] = useState<'screen' | 'window' | 'region' | 'camera'>(
+    extCtx.mode === 'camera' ? 'camera' : 'screen',
+  );
   const [customRegion, setCustomRegion] = useState<CaptureRegion | null>(null);
   const [browserRegionModalOpen, setBrowserRegionModalOpen] = useState(false);
   const [loadingSources, setLoadingSources] = useState(false);
@@ -838,7 +840,17 @@ export const RecorderView: React.FC<RecorderViewProps> = ({ onOpenProject }) => 
             ) ?? sources.find((s) => s.kind === 'screen'))
           : sources.find((s) => s.id === selectedSourceId);
 
-      if (window.electronAPI && selectedSource) {
+      if (captureMode === 'camera') {
+        screenStream = await navigator.mediaDevices.getUserMedia({
+          video: {
+            width: { ideal: 1280 },
+            height: { ideal: 720 },
+            frameRate: { ideal: 30 },
+            ...(selectedCamId ? { deviceId: { ideal: selectedCamId } } : {}),
+          },
+          audio: false,
+        });
+      } else if (window.electronAPI && selectedSource) {
         const constraints = {
           audio: systemAudioEnabled
             ? ({
@@ -903,9 +915,9 @@ export const RecorderView: React.FC<RecorderViewProps> = ({ onOpenProject }) => 
         }
       }
 
-      // Optional separate webcam PiP track
+      // Optional separate webcam PiP track (skip duplicate camera when already in Camera-Only mode)
       let webcamStream: MediaStream | null = null;
-      if (webcamEnabled) {
+      if (webcamEnabled && captureMode !== 'camera') {
         try {
           webcamStream = await navigator.mediaDevices.getUserMedia({
             video: {
@@ -1509,6 +1521,17 @@ export const RecorderView: React.FC<RecorderViewProps> = ({ onOpenProject }) => 
                   <Crop className="h-3.5 w-3.5" />
                   Custom Area
                 </button>
+                <button
+                  onClick={() => setCaptureMode('camera')}
+                  className={`flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold transition active:scale-95 ${
+                    captureMode === 'camera'
+                      ? 'bg-white text-zinc-950 shadow'
+                      : 'text-zinc-300 hover:bg-white/6 hover:text-white'
+                  }`}
+                >
+                  <Camera className="h-3.5 w-3.5" />
+                  Camera
+                </button>
               </div>
             </div>
 
@@ -1536,7 +1559,25 @@ export const RecorderView: React.FC<RecorderViewProps> = ({ onOpenProject }) => 
 
           {/* Capture Source Cards or Custom Region Preview */}
           <div className="flex-1">
-            {captureMode === 'region' ? (
+            {captureMode === 'camera' ? (
+              <div className="studio-card flex min-h-[270px] flex-col items-center justify-center rounded-2xl p-6 text-center">
+                <div className="mb-3 flex h-14 w-14 items-center justify-center rounded-full bg-gradient-to-br from-[#ff5e3a]/25 to-[#ff8c1a]/25 ring-1 ring-[#ff7b54]/50">
+                  <Camera className="h-7 w-7 text-[#ff8c1a]" />
+                </div>
+                <p className="text-base font-bold text-white">Camera-Only Studio Mode</p>
+                <p className="mt-1 max-w-md text-xs leading-relaxed text-zinc-400">
+                  Record directly from your webcam with Studio backdrops, framed slides, live
+                  annotations, and local 4K MP4 / Animated GIF export — zero uploads.
+                </p>
+                <button
+                  onClick={() => void startCapturePipeline()}
+                  className="mt-4 flex items-center gap-2 rounded-full bg-gradient-to-r from-[#ff5e3a] to-[#ff8c1a] px-5 py-2.5 text-xs font-bold text-white shadow-[0_8px_24px_rgba(255,94,58,0.4)] transition active:scale-95 hover:brightness-110"
+                >
+                  <CircleDot className="h-3.5 w-3.5" />
+                  Record Camera Now
+                </button>
+              </div>
+            ) : captureMode === 'region' ? (
               <div className="studio-card flex min-h-[270px] flex-col items-center justify-center rounded-2xl p-6 text-center">
                 {customRegion ? (
                   <div className="flex w-full max-w-xl flex-col items-center gap-4">
@@ -1942,6 +1983,7 @@ export const RecorderView: React.FC<RecorderViewProps> = ({ onOpenProject }) => 
                   Boolean(overlayState) ||
                   saving ||
                   (captureMode !== 'region' &&
+                    captureMode !== 'camera' &&
                     isElectron &&
                     !selectedSourceId &&
                     !nativePickerAvailable)
@@ -1955,13 +1997,15 @@ export const RecorderView: React.FC<RecorderViewProps> = ({ onOpenProject }) => 
                 )}
                 {saving
                   ? 'Opening Studio…'
-                  : captureMode === 'region'
-                    ? customRegion
-                      ? `Record Area (${customRegion.pxWidth}×${customRegion.pxHeight})`
-                      : 'Select Area to Record'
-                    : isElectron && !selectedSourceId && nativePickerAvailable
-                      ? 'Record via macOS Picker'
-                      : 'Start Recording'}
+                  : captureMode === 'camera'
+                    ? 'Record Camera'
+                    : captureMode === 'region'
+                      ? customRegion
+                        ? `Record Area (${customRegion.pxWidth}×${customRegion.pxHeight})`
+                        : 'Select Area to Record'
+                      : isElectron && !selectedSourceId && nativePickerAvailable
+                        ? 'Record via macOS Picker'
+                        : 'Start Recording'}
               </button>
             </div>
           </div>

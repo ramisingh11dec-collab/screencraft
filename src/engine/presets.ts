@@ -84,6 +84,9 @@ export const DEFAULT_STUDIO_STYLE: StudioStyle = {
     smoothing: 0.65,
     clickRipple: true,
     rippleColor: '#ff7b54',
+    highlightHalo: false,
+    haloColor: '#ffd60a',
+    spotlight: false,
     style: 'mac-dark',
   },
   webcam: {

@@ -24,6 +24,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({ onClose }) => {
   const clips = useEditorStore((s) => s.clips);
   const style = useEditorStore((s) => s.style);
   const zoomBlocks = useEditorStore((s) => s.zoomBlocks);
+  const annotations = useEditorStore((s) => s.annotations);
 
   const [config, setConfig] = useState<ExportConfig>({
     resolution: '1080p',
@@ -79,6 +80,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({ onClose }) => {
         clips,
         style,
         zoomBlocks,
+        annotations,
         config,
         onProgress: setProgress,
         signal: controller.signal,

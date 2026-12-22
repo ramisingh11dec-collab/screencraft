@@ -57,7 +57,7 @@
       /* iOS / Material 3 Segmented Control */
       .segmented {
         display: grid;
-        grid-template-columns: 1fr 1fr;
+        grid-template-columns: 1fr 1fr 1fr;
         gap: 4px;
         padding: 4px;
         border-radius: 14px;
@@ -283,7 +283,8 @@
 
       <div class="segmented" role="tablist">
         <button id="mode-tab" class="seg-btn active" type="button">This Tab</button>
-        <button id="mode-screen" class="seg-btn" type="button">Screen / Window</button>
+        <button id="mode-screen" class="seg-btn" type="button">Screen</button>
+        <button id="mode-camera" class="seg-btn" type="button">Camera</button>
       </div>
 
       <div class="context-card">
@@ -314,12 +315,15 @@
           <button id="sw-audio" class="switch" role="switch" aria-checked="false" type="button"></button>
         </div>
 
-        <div class="row">
-          <div>
-            <div class="row-label">Camera Bubble</div>
-            <div class="row-sub">Draggable facecam on page</div>
+        <div class="row" style="flex-direction: column; align-items: stretch;">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;">
+            <div>
+              <div class="row-label">Camera Bubble</div>
+              <div class="row-sub">Draggable facecam on page</div>
+            </div>
+            <button id="sw-cam" class="switch" role="switch" aria-checked="false" type="button"></button>
           </div>
-          <button id="sw-cam" class="switch" role="switch" aria-checked="false" type="button"></button>
+          <select id="cam-select" class="device-select" style="display:none"></select>
         </div>
 
         <div class="row">

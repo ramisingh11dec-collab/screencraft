@@ -14,6 +14,7 @@ import {
   type StreamTargetChunk,
 } from 'mediabunny';
 import type {
+  EditorAnnotation,
   ExportConfig,
   ExportProgress,
   LoadedProject,
@@ -37,6 +38,7 @@ export interface OfflineExportParams {
   clips: TimelineClip[];
   style: StudioStyle;
   zoomBlocks: ZoomBlock[];
+  annotations?: EditorAnnotation[];
   config: ExportConfig;
   onProgress: (progress: ExportProgress) => void;
   signal?: AbortSignal;
@@ -300,6 +302,7 @@ export async function exportProjectOffline(
           throw new DOMException('Export canceled', 'AbortError');
         }
         const frameIdx = startFrame + i;
+        const outTimeMs = frameIdx * (1000 / fps);
         const sourceTimeMs = segmentTimestampsSec[i] * 1000;
 
         const screenSample = screenIter ? (await screenIter.next()).value ?? null : null;
@@ -348,6 +351,8 @@ export async function exportProjectOffline(
               0,
             isSyntheticDemo: vc.isSyntheticDemo,
             applyTelemetry: Boolean(vc.isPrimaryRecording),
+            outputTimeMs: outTimeMs,
+            annotations: params.annotations,
             syntheticScratch,
           });
 

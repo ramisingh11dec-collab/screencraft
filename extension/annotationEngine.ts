@@ -1,4 +1,15 @@
-export type AnnotationTool = 'pointer' | 'pen' | 'highlighter' | 'laser' | 'arrow' | 'box';
+export type AnnotationTool =
+  | 'pointer'
+  | 'pen'
+  | 'highlighter'
+  | 'laser'
+  | 'arrow'
+  | 'box'
+  | 'circle'
+  | 'text'
+  | 'eraser';
+
+export type StrokeThickness = 'sm' | 'md' | 'lg';
 
 export interface StrokePoint {
   x: number;
@@ -8,11 +19,12 @@ export interface StrokePoint {
 
 export interface AnnotationStroke {
   id: string;
-  tool: Exclude<AnnotationTool, 'pointer'>;
+  tool: Exclude<AnnotationTool, 'pointer' | 'eraser'>;
   color: string;
   size: number;
   points: StrokePoint[];
   createdAt: number;
+  text?: string;
   /** Laser strokes smoothly fade out over LASER_LIFETIME_MS */
   ephemeral?: boolean;
 }
@@ -21,41 +33,153 @@ export const LASER_LIFETIME_MS = 2200;
 
 export const ANNOTATION_COLORS = [
   { id: 'coral', hex: '#ff5e3a', label: 'Coral' },
+  { id: 'amber', hex: '#ffd60a', label: 'Yellow' },
   { id: 'mint', hex: '#30d158', label: 'Green' },
   { id: 'sky', hex: '#0a84ff', label: 'Blue' },
-  { id: 'amber', hex: '#ffd60a', label: 'Yellow' },
+  { id: 'violet', hex: '#bf5af2', label: 'Purple' },
   { id: 'white', hex: '#ffffff', label: 'White' },
 ] as const;
+
+export function getStrokeSize(
+  tool: Exclude<AnnotationTool, 'pointer' | 'eraser'>,
+  thickness: StrokeThickness = 'md',
+): number {
+  const mult = thickness === 'sm' ? 0.72 : thickness === 'lg' ? 1.55 : 1;
+  if (tool === 'highlighter') return Math.round(24 * mult);
+  if (tool === 'laser') return Math.round(6 * mult);
+  if (tool === 'text') return Math.round(22 * mult);
+  return Math.round(4 * mult);
+}
+
+function pointToSegmentDist(
+  px: number,
+  py: number,
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+): number {
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  const lenSq = dx * dx + dy * dy;
+  if (lenSq <= 0.0001) return Math.hypot(px - x1, py - y1);
+  const t = Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / lenSq));
+  return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy));
+}
+
+function strokeHitTest(stroke: AnnotationStroke, x: number, y: number, radius: number): boolean {
+  const pts = stroke.points;
+  if (pts.length === 0) return false;
+  const tol = radius + Math.max(8, stroke.size * 0.7);
+
+  if (stroke.tool === 'text') {
+    const p = pts[0];
+    const approxW = Math.max(60, (stroke.text?.length ?? 4) * stroke.size * 0.62);
+    const approxH = stroke.size * 1.7;
+    return (
+      x >= p.x - 16 - radius &&
+      x <= p.x + approxW + 16 + radius &&
+      y >= p.y - approxH / 2 - radius &&
+      y <= p.y + approxH / 2 + radius
+    );
+  }
+
+  if ((stroke.tool === 'box' || stroke.tool === 'circle') && pts.length >= 2) {
+    const a = pts[0];
+    const b = pts[pts.length - 1];
+    const minX = Math.min(a.x, b.x);
+    const maxX = Math.max(a.x, b.x);
+    const minY = Math.min(a.y, b.y);
+    const maxY = Math.max(a.y, b.y);
+    if (stroke.tool === 'box') {
+      return (
+        pointToSegmentDist(x, y, minX, minY, maxX, minY) <= tol ||
+        pointToSegmentDist(x, y, maxX, minY, maxX, maxY) <= tol ||
+        pointToSegmentDist(x, y, maxX, maxY, minX, maxY) <= tol ||
+        pointToSegmentDist(x, y, minX, maxY, minX, minY) <= tol
+      );
+    }
+    const cx = (minX + maxX) / 2;
+    const cy = (minY + maxY) / 2;
+    const rx = Math.max(6, (maxX - minX) / 2);
+    const ry = Math.max(6, (maxY - minY) / 2);
+    const norm = Math.hypot((x - cx) / rx, (y - cy) / ry);
+    return Math.abs(norm - 1) * Math.min(rx, ry) <= tol;
+  }
+
+  if (pts.length === 1) {
+    return Math.hypot(x - pts[0].x, y - pts[0].y) <= tol;
+  }
+
+  for (let i = 0; i < pts.length - 1; i++) {
+    if (pointToSegmentDist(x, y, pts[i].x, pts[i].y, pts[i + 1].x, pts[i + 1].y) <= tol) {
+      return true;
+    }
+  }
+  return false;
+}
 
 export class AnnotationStore {
   private strokes: AnnotationStroke[] = [];
   private activeStroke: AnnotationStroke | null = null;
+  private redoStack: AnnotationStroke[] = [];
 
   public startStroke(
-    tool: Exclude<AnnotationTool, 'pointer'>,
+    tool: Exclude<AnnotationTool, 'pointer' | 'eraser' | 'text'>,
     color: string,
     x: number,
     y: number,
     nowMs = performance.now(),
+    thickness: StrokeThickness = 'md',
   ): AnnotationStroke {
-    const size = tool === 'highlighter' ? 22 : tool === 'laser' ? 6 : 4;
     const stroke: AnnotationStroke = {
       id: `st_${nowMs}_${Math.random().toString(36).slice(2, 6)}`,
       tool,
       color,
-      size,
+      size: getStrokeSize(tool, thickness),
       points: [{ x, y, t: nowMs }],
       createdAt: nowMs,
       ephemeral: tool === 'laser',
     };
     this.activeStroke = stroke;
+    if (!stroke.ephemeral) {
+      this.redoStack = [];
+    }
+    return stroke;
+  }
+
+  public addTextStroke(
+    color: string,
+    x: number,
+    y: number,
+    text: string,
+    nowMs = performance.now(),
+    thickness: StrokeThickness = 'md',
+  ): AnnotationStroke | null {
+    const cleaned = text.trim();
+    if (!cleaned) return null;
+    const stroke: AnnotationStroke = {
+      id: `txt_${nowMs}_${Math.random().toString(36).slice(2, 6)}`,
+      tool: 'text',
+      color,
+      size: getStrokeSize('text', thickness),
+      points: [{ x, y, t: nowMs }],
+      createdAt: nowMs,
+      text: cleaned,
+    };
+    this.strokes.push(stroke);
+    this.redoStack = [];
     return stroke;
   }
 
   public appendPoint(x: number, y: number, nowMs = performance.now()): void {
     if (!this.activeStroke) return;
     const pts = this.activeStroke.points;
-    if (this.activeStroke.tool === 'arrow' || this.activeStroke.tool === 'box') {
+    if (
+      this.activeStroke.tool === 'arrow' ||
+      this.activeStroke.tool === 'box' ||
+      this.activeStroke.tool === 'circle'
+    ) {
       if (pts.length === 1) pts.push({ x, y, t: nowMs });
       else pts[1] = { x, y, t: nowMs };
       return;
@@ -76,6 +200,17 @@ export class AnnotationStore {
     return done;
   }
 
+  public eraseAt(x: number, y: number, radius = 18): boolean {
+    for (let i = this.strokes.length - 1; i >= 0; i--) {
+      if (!this.strokes[i].ephemeral && strokeHitTest(this.strokes[i], x, y, radius)) {
+        const [removed] = this.strokes.splice(i, 1);
+        this.redoStack.push(removed);
+        return true;
+      }
+    }
+    return false;
+  }
+
   public undo(): boolean {
     if (this.activeStroke) {
       this.activeStroke = null;
@@ -83,16 +218,33 @@ export class AnnotationStore {
     }
     for (let i = this.strokes.length - 1; i >= 0; i--) {
       if (!this.strokes[i].ephemeral) {
-        this.strokes.splice(i, 1);
+        const [removed] = this.strokes.splice(i, 1);
+        this.redoStack.push(removed);
         return true;
       }
     }
     return false;
   }
 
+  public redo(): boolean {
+    const restored = this.redoStack.pop();
+    if (!restored) return false;
+    this.strokes.push(restored);
+    return true;
+  }
+
+  public canUndo(): boolean {
+    return Boolean(this.activeStroke) || this.strokes.some((s) => !s.ephemeral);
+  }
+
+  public canRedo(): boolean {
+    return this.redoStack.length > 0;
+  }
+
   public clear(): void {
     this.activeStroke = null;
     this.strokes = [];
+    this.redoStack = [];
   }
 
   public pruneExpired(nowMs = performance.now()): boolean {
@@ -143,13 +295,12 @@ export function renderAnnotationsToCanvas(
     }
 
     if (stroke.tool === 'highlighter') {
-      ctx.globalAlpha = 0.34;
+      ctx.globalAlpha = 0.36;
       ctx.strokeStyle = stroke.color;
       ctx.lineWidth = stroke.size;
       drawSmoothPath(ctx, pts);
       ctx.stroke();
     } else if (stroke.tool === 'laser') {
-      // Glowing outer beam + bright crisp core
       ctx.globalAlpha = alpha * 0.45;
       ctx.strokeStyle = stroke.color;
       ctx.shadowColor = stroke.color;
@@ -175,7 +326,7 @@ export function renderAnnotationsToCanvas(
       const a = pts[0];
       const b = pts[pts.length - 1];
       const angle = Math.atan2(b.y - a.y, b.x - a.x);
-      const headLen = Math.max(14, Math.min(26, Math.hypot(b.x - a.x, b.y - a.y) * 0.25));
+      const headLen = Math.max(14, Math.min(30, Math.hypot(b.x - a.x, b.y - a.y) * 0.25));
 
       ctx.strokeStyle = stroke.color;
       ctx.fillStyle = stroke.color;
@@ -218,6 +369,52 @@ export function renderAnnotationsToCanvas(
         ctx.rect(x, y, w, h);
       }
       ctx.stroke();
+    } else if (stroke.tool === 'circle' && pts.length >= 2) {
+      const a = pts[0];
+      const b = pts[pts.length - 1];
+      const cx = (a.x + b.x) / 2;
+      const cy = (a.y + b.y) / 2;
+      const rx = Math.max(2, Math.abs(b.x - a.x) / 2);
+      const ry = Math.max(2, Math.abs(b.y - a.y) / 2);
+      ctx.strokeStyle = stroke.color;
+      ctx.lineWidth = stroke.size;
+      ctx.shadowColor = 'rgba(0,0,0,0.35)';
+      ctx.shadowBlur = 8;
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    } else if (stroke.tool === 'text' && stroke.text) {
+      const p = pts[0];
+      const fontSize = Math.max(14, stroke.size);
+      ctx.font = `700 ${fontSize}px -apple-system, BlinkMacSystemFont, "SF Pro Display", Inter, sans-serif`;
+      const metrics = ctx.measureText(stroke.text);
+      const padX = Math.round(fontSize * 0.55);
+      const padY = Math.round(fontSize * 0.32);
+      const boxW = metrics.width + padX * 2;
+      const boxH = fontSize + padY * 2;
+
+      ctx.shadowColor = 'rgba(0,0,0,0.45)';
+      ctx.shadowBlur = 16;
+      ctx.shadowOffsetY = 5;
+      ctx.fillStyle = 'rgba(17, 19, 25, 0.88)';
+      ctx.beginPath();
+      if (typeof ctx.roundRect === 'function') {
+        ctx.roundRect(p.x - padX, p.y - boxH / 2, boxW, boxH, 10);
+      } else {
+        ctx.rect(p.x - padX, p.y - boxH / 2, boxW, boxH);
+      }
+      ctx.fill();
+
+      ctx.shadowBlur = 0;
+      ctx.shadowOffsetY = 0;
+      ctx.strokeStyle = stroke.color;
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      ctx.fillStyle = stroke.color === '#ffffff' ? '#ffffff' : stroke.color;
+      ctx.textBaseline = 'middle';
+      ctx.textAlign = 'left';
+      ctx.fillText(stroke.text, p.x, p.y + 1);
     }
 
     ctx.restore();

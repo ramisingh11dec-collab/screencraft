@@ -2,6 +2,8 @@ import { temporal } from 'zundo';
 import { create } from 'zustand';
 import { immer } from 'zustand/middleware/immer';
 import type {
+  EditorAnnotation,
+  EditorAnnotationKind,
   LoadedProject,
   SlideClip,
   SlideVariant,
@@ -21,20 +23,27 @@ import {
   splitVideoClipAtOutputMs,
 } from '@/engine/timelineMapper';
 
+export type EditorDrawTool = 'select' | EditorAnnotationKind;
+
 export interface EditorState {
   project: LoadedProject | null;
   projectName: string;
   clips: TimelineClip[];
   zoomBlocks: ZoomBlock[];
+  annotations: EditorAnnotation[];
   style: StudioStyle;
 
-  // Ephemeral playback/selection state (excluded from Undo/Redo)
+  // Ephemeral playback/selection/tool state (excluded from Undo/Redo)
   currentTimeMs: number;
   isPlaying: boolean;
   playbackRate: number;
   previewMuted: boolean;
   selectedBlockId: string | null;
   selectedClipId: string | null;
+  selectedAnnotationId: string | null;
+  activeDrawTool: EditorDrawTool;
+  activeDrawColor: string;
+  activeDrawThickness: 'sm' | 'md' | 'lg';
 
   // Actions
   loadProject: (project: LoadedProject) => void;
@@ -44,6 +53,16 @@ export interface EditorState {
   addZoomBlockAt: (sourceTimeMs: number, x?: number, y?: number) => void;
   updateZoomBlock: (id: string, patch: Partial<ZoomBlock>) => void;
   deleteZoomBlock: (id: string) => void;
+
+  // Non-destructive Canvas Annotation & Privacy Blur Actions
+  addAnnotation: (annotation: Omit<EditorAnnotation, 'id'>) => EditorAnnotation;
+  updateAnnotation: (id: string, patch: Partial<EditorAnnotation>) => void;
+  deleteAnnotation: (id: string) => void;
+  clearAnnotations: () => void;
+  setSelectedAnnotationId: (id: string | null, jumpToAnnotation?: boolean) => void;
+  setActiveDrawTool: (tool: EditorDrawTool) => void;
+  setActiveDrawColor: (hex: string) => void;
+  setActiveDrawThickness: (thickness: 'sm' | 'md' | 'lg') => void;
 
   // Unified Magnetic Multi-Clip Actions
   splitAtPlayhead: () => boolean;
@@ -103,6 +122,7 @@ export const useEditorStore = create<EditorState>()(
       projectName: 'Untitled Recording',
       clips: [],
       zoomBlocks: [],
+      annotations: [],
       style: loadInitialStudioStyle(),
       currentTimeMs: 0,
       isPlaying: false,
@@ -110,6 +130,10 @@ export const useEditorStore = create<EditorState>()(
       previewMuted: false,
       selectedBlockId: null,
       selectedClipId: null,
+      selectedAnnotationId: null,
+      activeDrawTool: 'select',
+      activeDrawColor: '#ffd60a',
+      activeDrawThickness: 'md',
 
       loadProject: (project) => {
         const autoBlocks = generateAutoZoomBlocks(project.telemetry);
@@ -134,12 +158,15 @@ export const useEditorStore = create<EditorState>()(
           draft.projectName = project.name;
           draft.clips = [primaryClip];
           draft.zoomBlocks = autoBlocks;
+          draft.annotations = [];
           draft.currentTimeMs = 0;
           draft.isPlaying = false;
           draft.playbackRate = 1;
           draft.previewMuted = false;
           draft.selectedBlockId = autoBlocks[0]?.id ?? null;
           draft.selectedClipId = null;
+          draft.selectedAnnotationId = null;
+          draft.activeDrawTool = 'select';
           draft.style.webcam.enabled = Boolean(project.webcamVideoUrl);
           // On real macOS captures where OS cursor is already baked into the video,
           // default Vector Cursor overlay OFF to avoid double-cursor ghosting (while keeping Click Ripples ON!).
@@ -154,10 +181,90 @@ export const useEditorStore = create<EditorState>()(
           draft.project = null;
           draft.clips = [];
           draft.zoomBlocks = [];
+          draft.annotations = [];
           draft.isPlaying = false;
           draft.currentTimeMs = 0;
           draft.selectedBlockId = null;
           draft.selectedClipId = null;
+          draft.selectedAnnotationId = null;
+          draft.activeDrawTool = 'select';
+        });
+      },
+
+      addAnnotation: (ann) => {
+        const created: EditorAnnotation = {
+          ...ann,
+          id: `ann_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        };
+        set((draft) => {
+          draft.annotations.push(created);
+          draft.selectedAnnotationId = created.id;
+          draft.selectedBlockId = null;
+          draft.selectedClipId = null;
+        });
+        return created;
+      },
+
+      updateAnnotation: (id, patch) => {
+        set((draft) => {
+          const target = draft.annotations.find((a) => a.id === id);
+          if (!target) return;
+          Object.assign(target, patch);
+          target.startMs = Math.max(0, Math.round(target.startMs));
+          target.endMs = Math.max(target.startMs + 200, Math.round(target.endMs));
+        });
+      },
+
+      deleteAnnotation: (id) => {
+        set((draft) => {
+          draft.annotations = draft.annotations.filter((a) => a.id !== id);
+          if (draft.selectedAnnotationId === id) {
+            draft.selectedAnnotationId = null;
+          }
+        });
+      },
+
+      clearAnnotations: () => {
+        set((draft) => {
+          draft.annotations = [];
+          draft.selectedAnnotationId = null;
+        });
+      },
+
+      setSelectedAnnotationId: (id, jumpToAnnotation = false) => {
+        set((draft) => {
+          draft.selectedAnnotationId = id;
+          if (id) {
+            draft.selectedBlockId = null;
+            draft.selectedClipId = null;
+            if (jumpToAnnotation && !draft.isPlaying) {
+              const found = draft.annotations.find((a) => a.id === id);
+              if (found) {
+                draft.currentTimeMs = Math.round((found.startMs + found.endMs) / 2);
+              }
+            }
+          }
+        });
+      },
+
+      setActiveDrawTool: (tool) => {
+        set((draft) => {
+          draft.activeDrawTool = tool;
+          if (tool === 'highlight' && draft.activeDrawColor === '#ff5e3a') {
+            draft.activeDrawColor = '#ffd60a';
+          }
+        });
+      },
+
+      setActiveDrawColor: (hex) => {
+        set((draft) => {
+          draft.activeDrawColor = hex;
+        });
+      },
+
+      setActiveDrawThickness: (thickness) => {
+        set((draft) => {
+          draft.activeDrawThickness = thickness;
         });
       },
 
@@ -519,6 +626,7 @@ export const useEditorStore = create<EditorState>()(
       partialize: (state) => ({
         clips: state.clips,
         zoomBlocks: state.zoomBlocks,
+        annotations: state.annotations,
         style: state.style,
         projectName: state.projectName,
       }),

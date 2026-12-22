@@ -1,4 +1,4 @@
-import type { CropRegion, SlideClip, StudioStyle, ZoomBlock } from '@shared/types';
+import type { CropRegion, EditorAnnotation, SlideClip, StudioStyle, ZoomBlock } from '@shared/types';
 import { evaluateCameraAtTime } from './autoZoom';
 import { drawSyntheticAppFrame } from './demoProject';
 import { BACKDROP_PRESETS } from './presets';
@@ -30,8 +30,50 @@ export interface RenderFrameParams {
   isSyntheticDemo?: boolean;
   /** True for primary recording clips with telemetry/auto-zoom/cursor overlays; false for appended clips */
   applyTelemetry?: boolean;
+  /** Optional timeline output timestamp & non-destructive annotations / privacy blurs */
+  outputTimeMs?: number;
+  annotations?: EditorAnnotation[];
+  /** Optional in-progress annotation stroke being drawn live on the canvas */
+  draftAnnotation?: EditorAnnotation | null;
   /** Reusable scratch canvas for synthetic demo rendering */
   syntheticScratch?: HTMLCanvasElement | OffscreenCanvas | null;
+}
+
+/**
+ * Helper used by both compositor rendering and EditorView canvas hit-testing
+ * to map between canvas pixel space and normalized video frame [0, 1] space.
+ */
+export function computeStudioFrameRect(
+  width: number,
+  height: number,
+  paddingPct: number,
+  sourceWidth: number,
+  sourceHeight: number,
+  cropRegion?: CropRegion,
+): { frameX: number; frameY: number; frameW: number; frameH: number } {
+  const regionW = Math.max(0.05, Math.min(1, cropRegion?.width ?? 1));
+  const regionH = Math.max(0.05, Math.min(1, cropRegion?.height ?? 1));
+  const baseSrcW = regionW * sourceWidth;
+  const baseSrcH = regionH * sourceHeight;
+
+  const padX = (paddingPct / 100) * width;
+  const padY = (paddingPct / 100) * height;
+  const availW = Math.max(10, width - padX * 2);
+  const availH = Math.max(10, height - padY * 2);
+
+  const mediaAspect = baseSrcW > 0 && baseSrcH > 0 ? baseSrcW / baseSrcH : 16 / 9;
+  let frameW = availW;
+  let frameH = availW / mediaAspect;
+  if (frameH > availH) {
+    frameH = availH;
+    frameW = availH * mediaAspect;
+  }
+  return {
+    frameX: (width - frameW) / 2,
+    frameY: (height - frameH) / 2,
+    frameW,
+    frameH,
+  };
 }
 
 function roundedRect(
@@ -583,9 +625,208 @@ export function renderStudioFrame(params: RenderFrameParams): void {
     ctx.fillRect(frameX, frameY, frameW, frameH);
   }
 
-  // 8. Radial click ripples (independent of vector cursor so real macOS captures don't show double cursors!)
-  if (applyTelemetry && (style.cursor.enabled || style.cursor.clickRipple)) {
+  // 8. Non-destructive Studio Annotations & Live Privacy Blur (locked to zoom camera!)
+  const outMs = params.outputTimeMs ?? timeMs;
+  const visibleAnnotations: EditorAnnotation[] = [];
+  if (params.annotations?.length) {
+    for (const ann of params.annotations) {
+      if (outMs >= ann.startMs && outMs <= ann.endMs) {
+        visibleAnnotations.push(ann);
+      }
+    }
+  }
+  if (params.draftAnnotation) {
+    visibleAnnotations.push(params.draftAnnotation);
+  }
+
+  const toFrameX = (nx: number) => frameX + ((nx - cropLeft) / cropW) * frameW;
+  const toFrameY = (ny: number) => frameY + ((ny - cropTop) / cropH) * frameH;
+
+  for (const ann of visibleAnnotations) {
+    const pts = ann.points;
+    if (!pts || pts.length === 0) continue;
+    const thickMult = ann.thickness === 'sm' ? 0.72 : ann.thickness === 'lg' ? 1.55 : 1;
+
+    if (ann.kind === 'blur' && pts.length >= 2) {
+      const x1 = toFrameX(pts[0].x);
+      const y1 = toFrameY(pts[0].y);
+      const x2 = toFrameX(pts[pts.length - 1].x);
+      const y2 = toFrameY(pts[pts.length - 1].y);
+      const bx = Math.min(x1, x2);
+      const by = Math.min(y1, y2);
+      const bw = Math.abs(x2 - x1);
+      const bh = Math.abs(y2 - y1);
+      if (bw >= 4 && bh >= 4) {
+        ctx.save();
+        roundedRect(ctx, bx, by, bw, bh, Math.min(12 * resolutionScale, bw / 4, bh / 4));
+        ctx.clip();
+        if (activeSource && baseSrcW > 0 && baseSrcH > 0) {
+          const blurPx = Math.max(6, Math.round((ann.blurRadius ?? 14) * resolutionScale));
+          ctx.filter = `blur(${blurPx}px)`;
+          ctx.drawImage(
+            activeSource,
+            baseSrcX + cropLeft * baseSrcW,
+            baseSrcY + cropTop * baseSrcH,
+            cropW * baseSrcW,
+            cropH * baseSrcH,
+            frameX,
+            frameY,
+            frameW,
+            frameH,
+          );
+          ctx.filter = 'none';
+        }
+        ctx.fillStyle = 'rgba(15, 18, 26, 0.14)';
+        ctx.fillRect(bx, by, bw, bh);
+        ctx.restore();
+      }
+      continue;
+    }
+
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+
+    if (ann.kind === 'highlight') {
+      ctx.globalAlpha = 0.38;
+      ctx.strokeStyle = ann.color;
+      ctx.lineWidth = Math.max(6, 26 * thickMult * resolutionScale * Math.sqrt(camera.scale));
+      ctx.beginPath();
+      ctx.moveTo(toFrameX(pts[0].x), toFrameY(pts[0].y));
+      for (let i = 1; i < pts.length; i++) {
+        ctx.lineTo(toFrameX(pts[i].x), toFrameY(pts[i].y));
+      }
+      if (pts.length === 1) ctx.lineTo(toFrameX(pts[0].x) + 1, toFrameY(pts[0].y) + 1);
+      ctx.stroke();
+    } else if (ann.kind === 'pen') {
+      ctx.strokeStyle = ann.color;
+      ctx.lineWidth = Math.max(2, 5 * thickMult * resolutionScale * Math.sqrt(camera.scale));
+      ctx.shadowColor = 'rgba(0,0,0,0.32)';
+      ctx.shadowBlur = 5 * resolutionScale;
+      ctx.beginPath();
+      ctx.moveTo(toFrameX(pts[0].x), toFrameY(pts[0].y));
+      for (let i = 1; i < pts.length; i++) {
+        ctx.lineTo(toFrameX(pts[i].x), toFrameY(pts[i].y));
+      }
+      if (pts.length === 1) ctx.lineTo(toFrameX(pts[0].x) + 1, toFrameY(pts[0].y) + 1);
+      ctx.stroke();
+    } else if (ann.kind === 'arrow' && pts.length >= 2) {
+      const ax = toFrameX(pts[0].x);
+      const ay = toFrameY(pts[0].y);
+      const bx = toFrameX(pts[pts.length - 1].x);
+      const by = toFrameY(pts[pts.length - 1].y);
+      const angle = Math.atan2(by - ay, bx - ax);
+      const headLen = Math.max(14 * resolutionScale, Math.min(34 * resolutionScale, Math.hypot(bx - ax, by - ay) * 0.25));
+      ctx.strokeStyle = ann.color;
+      ctx.fillStyle = ann.color;
+      ctx.lineWidth = Math.max(2.5, 5.5 * thickMult * resolutionScale);
+      ctx.shadowColor = 'rgba(0,0,0,0.35)';
+      ctx.shadowBlur = 8 * resolutionScale;
+      ctx.beginPath();
+      ctx.moveTo(ax, ay);
+      ctx.lineTo(bx, by);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(bx, by);
+      ctx.lineTo(bx - headLen * Math.cos(angle - Math.PI / 6), by - headLen * Math.sin(angle - Math.PI / 6));
+      ctx.lineTo(bx - headLen * Math.cos(angle + Math.PI / 6), by - headLen * Math.sin(angle + Math.PI / 6));
+      ctx.closePath();
+      ctx.fill();
+    } else if (ann.kind === 'box' && pts.length >= 2) {
+      const ax = toFrameX(pts[0].x);
+      const ay = toFrameY(pts[0].y);
+      const bx = toFrameX(pts[pts.length - 1].x);
+      const by = toFrameY(pts[pts.length - 1].y);
+      ctx.strokeStyle = ann.color;
+      ctx.lineWidth = Math.max(2.5, 5 * thickMult * resolutionScale);
+      ctx.shadowColor = 'rgba(0,0,0,0.35)';
+      ctx.shadowBlur = 10 * resolutionScale;
+      roundedRect(ctx, Math.min(ax, bx), Math.min(ay, by), Math.abs(bx - ax), Math.abs(by - ay), 10 * resolutionScale);
+      ctx.stroke();
+    } else if (ann.kind === 'circle' && pts.length >= 2) {
+      const ax = toFrameX(pts[0].x);
+      const ay = toFrameY(pts[0].y);
+      const bx = toFrameX(pts[pts.length - 1].x);
+      const by = toFrameY(pts[pts.length - 1].y);
+      ctx.strokeStyle = ann.color;
+      ctx.lineWidth = Math.max(2.5, 5 * thickMult * resolutionScale);
+      ctx.shadowColor = 'rgba(0,0,0,0.35)';
+      ctx.shadowBlur = 10 * resolutionScale;
+      ctx.beginPath();
+      ctx.ellipse((ax + bx) / 2, (ay + by) / 2, Math.max(2, Math.abs(bx - ax) / 2), Math.max(2, Math.abs(by - ay) / 2), 0, 0, Math.PI * 2);
+      ctx.stroke();
+    } else if (ann.kind === 'text' && ann.text) {
+      const tx = toFrameX(pts[0].x);
+      const ty = toFrameY(pts[0].y);
+      const fontSize = Math.max(14, Math.round(28 * thickMult * resolutionScale));
+      ctx.font = `700 ${fontSize}px -apple-system, BlinkMacSystemFont, "SF Pro Display", Inter, sans-serif`;
+      const tw = ctx.measureText(ann.text).width;
+      const padX = Math.round(fontSize * 0.55);
+      const padY = Math.round(fontSize * 0.34);
+      const boxW = tw + padX * 2;
+      const boxH = fontSize + padY * 2;
+
+      ctx.shadowColor = 'rgba(0,0,0,0.5)';
+      ctx.shadowBlur = 18 * resolutionScale;
+      ctx.shadowOffsetY = 6 * resolutionScale;
+      ctx.fillStyle = 'rgba(17, 19, 25, 0.9)';
+      roundedRect(ctx, tx - padX, ty - boxH / 2, boxW, boxH, 10 * resolutionScale);
+      ctx.fill();
+
+      ctx.shadowBlur = 0;
+      ctx.shadowOffsetY = 0;
+      ctx.strokeStyle = ann.color;
+      ctx.lineWidth = Math.max(1.5, 2.2 * resolutionScale);
+      ctx.stroke();
+
+      ctx.fillStyle = ann.color;
+      ctx.textBaseline = 'middle';
+      ctx.textAlign = 'left';
+      ctx.fillText(ann.text, tx, ty + 1 * resolutionScale);
+    }
+    ctx.restore();
+  }
+
+  // 9. Cursor Spotlight, Highlight Halo, Click Ripples & optional Vector Cursor
+  const wantsAnyCursorFx =
+    style.cursor.enabled ||
+    style.cursor.clickRipple ||
+    Boolean(style.cursor.highlightHalo) ||
+    Boolean(style.cursor.spotlight);
+
+  if (applyTelemetry && wantsAnyCursorFx) {
     const cursorState = sampleCursorAtTime(cursorTrack, timeMs);
+    const cxPx = frameX + ((cursorState.x - cropLeft) / cropW) * frameW;
+    const cyPx = frameY + ((cursorState.y - cropTop) / cropH) * frameH;
+
+    // Cursor Spotlight (dims entire screen frame except a crisp feathered beam on the cursor)
+    if (style.cursor.spotlight && cursorState.visible) {
+      const spotR = 132 * resolutionScale * Math.max(0.85, style.cursor.size * 0.85);
+      const grad = ctx.createRadialGradient(cxPx, cyPx, spotR * 0.58, cxPx, cyPx, spotR * 1.45);
+      grad.addColorStop(0, 'rgba(6, 8, 12, 0)');
+      grad.addColorStop(1, 'rgba(6, 8, 12, 0.58)');
+      ctx.save();
+      ctx.fillStyle = grad;
+      ctx.fillRect(frameX, frameY, frameW, frameH);
+      ctx.restore();
+    }
+
+    // Cursor Highlight Halo (Screenity-style glowing highlight ring around cursor)
+    if (style.cursor.highlightHalo && cursorState.visible) {
+      const haloR = 28 * resolutionScale * style.cursor.size;
+      const haloHex = style.cursor.haloColor || '#ffd60a';
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(cxPx, cyPx, haloR, 0, Math.PI * 2);
+      ctx.fillStyle = haloHex;
+      ctx.globalAlpha = 0.28;
+      ctx.fill();
+      ctx.lineWidth = Math.max(1.5, 2.4 * resolutionScale);
+      ctx.strokeStyle = haloHex;
+      ctx.globalAlpha = 0.78;
+      ctx.stroke();
+      ctx.restore();
+    }
 
     if (style.cursor.clickRipple) {
       for (const ripple of cursorState.ripples) {
@@ -613,8 +854,6 @@ export function renderStudioFrame(params: RenderFrameParams): void {
     }
 
     if (style.cursor.enabled && cursorState.visible) {
-      const cxPx = frameX + ((cursorState.x - cropLeft) / cropW) * frameW;
-      const cyPx = frameY + ((cursorState.y - cropTop) / cropH) * frameH;
       const cursorScale =
         resolutionScale * style.cursor.size * (1 + (camera.scale - 1) * 0.18);
       drawVectorCursor(ctx, cxPx, cyPx, cursorScale, cursorState.pressing, style.cursor.style);

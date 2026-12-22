@@ -163,6 +163,8 @@ export async function exportProjectToGif(
           webcamHeight: cam?.videoHeight || 0,
           isSyntheticDemo: clip.isSyntheticDemo,
           applyTelemetry: clip.isPrimaryRecording,
+          outputTimeMs: outMs,
+          annotations: params.annotations,
           syntheticScratch,
         });
       }

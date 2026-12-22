@@ -1,23 +1,36 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ArrowUpRight,
   Braces,
+  Circle,
   Crosshair,
   Download,
+  EyeOff,
   Film,
   Gauge,
+  Highlighter,
   Layers,
+  MousePointer2,
   Pause,
+  Pencil,
   Play,
   Redo2,
   RotateCcw,
+  Square,
+  Trash2,
+  Type,
   Undo2,
   Volume2,
   VolumeX,
   ZoomIn,
 } from 'lucide-react';
-import type { AspectRatioId } from '@shared/types';
+import type { AspectRatioId, EditorAnnotation } from '@shared/types';
 import { evaluateCameraAtTime } from '@/engine/autoZoom';
-import { renderSlideFrame, renderStudioFrame } from '@/engine/compositor';
+import {
+  computeStudioFrameRect,
+  renderSlideFrame,
+  renderStudioFrame,
+} from '@/engine/compositor';
 import { ASPECT_RATIO_PRESETS } from '@/engine/presets';
 import { buildSmoothedCursorTrack } from '@/engine/springCursor';
 import {
@@ -38,11 +51,15 @@ export const EditorView: React.FC = () => {
   const clips = useEditorStore((s) => s.clips);
   const style = useEditorStore((s) => s.style);
   const zoomBlocks = useEditorStore((s) => s.zoomBlocks);
+  const annotations = useEditorStore((s) => s.annotations);
   const currentTimeMs = useEditorStore((s) => s.currentTimeMs);
   const isPlaying = useEditorStore((s) => s.isPlaying);
   const playbackRate = useEditorStore((s) => s.playbackRate);
   const previewMuted = useEditorStore((s) => s.previewMuted);
   const selectedBlockId = useEditorStore((s) => s.selectedBlockId);
+  const activeDrawTool = useEditorStore((s) => s.activeDrawTool);
+  const activeDrawColor = useEditorStore((s) => s.activeDrawColor);
+  const activeDrawThickness = useEditorStore((s) => s.activeDrawThickness);
 
   const setProjectName = useEditorStore((s) => s.setProjectName);
   const updateStyle = useEditorStore((s) => s.updateStyle);
@@ -55,16 +72,29 @@ export const EditorView: React.FC = () => {
   const addZoomBlockAt = useEditorStore((s) => s.addZoomBlockAt);
   const updateZoomBlock = useEditorStore((s) => s.updateZoomBlock);
   const splitAtPlayhead = useEditorStore((s) => s.splitAtPlayhead);
+  const addAnnotation = useEditorStore((s) => s.addAnnotation);
+  const clearAnnotations = useEditorStore((s) => s.clearAnnotations);
+  const setActiveDrawTool = useEditorStore((s) => s.setActiveDrawTool);
+  const setActiveDrawColor = useEditorStore((s) => s.setActiveDrawColor);
+  const setActiveDrawThickness = useEditorStore((s) => s.setActiveDrawThickness);
 
   const [showExport, setShowExport] = useState(false);
   const [aimMode, setAimMode] = useState(false);
   const [isAimDragging, setIsAimDragging] = useState(false);
+  const [textDraft, setTextDraft] = useState<{
+    canvasPctX: number;
+    canvasPctY: number;
+    normX: number;
+    normY: number;
+    value: string;
+  } | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [videoError, setVideoError] = useState<string | null>(null);
   const [stageBox, setStageBox] = useState<{ w: number; h: number }>({ w: 800, h: 450 });
 
   const stageRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const draftAnnotationRef = useRef<EditorAnnotation | null>(null);
   const videoElsRef = useRef<Map<string, HTMLVideoElement>>(new Map());
   const webcamElsRef = useRef<Map<string, HTMLVideoElement>>(new Map());
   const primedUrlsRef = useRef<Set<string>>(new Set());
@@ -484,6 +514,9 @@ export const EditorView: React.FC = () => {
             webcamHeight: wv?.videoHeight ?? 0,
             isSyntheticDemo: frame.clip.isSyntheticDemo,
             applyTelemetry: isPrimary,
+            outputTimeMs: outTimeMs,
+            annotations: state.annotations,
+            draftAnnotation: draftAnnotationRef.current,
             syntheticScratch: syntheticScratchRef.current,
           });
         }
@@ -518,6 +551,50 @@ export const EditorView: React.FC = () => {
   fittedCanvasW = Math.floor(fittedCanvasW);
   fittedCanvasH = Math.floor(fittedCanvasH);
 
+  // Convert pointer coordinates on the preview canvas into normalized [0, 1] video frame space
+  // (accounting for Studio padding AND active Auto-Zoom crop so drawings & blurs lock pixel-exact!)
+  const canvasEventToVideoNorm = (
+    e: React.PointerEvent<HTMLCanvasElement> | React.MouseEvent<HTMLCanvasElement>,
+  ) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    const cw = canvasRef.current?.width || 1280;
+    const ch = canvasRef.current?.height || 720;
+    const canvasX = ((e.clientX - rect.left) / Math.max(1, rect.width)) * cw;
+    const canvasY = ((e.clientY - rect.top) / Math.max(1, rect.height)) * ch;
+
+    const isPrimary = resolvedNow?.kind === 'video' && Boolean(resolvedNow.clip.isPrimaryRecording);
+    const sv =
+      resolvedNow?.kind === 'video' && !resolvedNow.clip.isSyntheticDemo
+        ? videoElsRef.current.get(resolvedNow.clip.videoUrl)
+        : null;
+    const srcW = sv?.videoWidth || project.telemetry.display.width || 1920;
+    const srcH = sv?.videoHeight || project.telemetry.display.height || 1080;
+
+    const { frameX, frameY, frameW, frameH } = computeStudioFrameRect(
+      cw,
+      ch,
+      style.paddingPct,
+      srcW,
+      srcH,
+      isPrimary ? project.telemetry.cropRegion : undefined,
+    );
+    const cropW = 1 / activeCamera.scale;
+    const cropH = 1 / activeCamera.scale;
+    const cropLeft = activeCamera.cx - cropW / 2;
+    const cropTop = activeCamera.cy - cropH / 2;
+
+    const fx = Math.max(0, Math.min(1, (canvasX - frameX) / Math.max(1, frameW)));
+    const fy = Math.max(0, Math.min(1, (canvasY - frameY) / Math.max(1, frameH)));
+    const nx = Math.max(0, Math.min(1, cropLeft + fx * cropW));
+    const ny = Math.max(0, Math.min(1, cropTop + fy * cropH));
+    return {
+      x: Number(nx.toFixed(4)),
+      y: Number(ny.toFixed(4)),
+      pctX: Math.max(4, Math.min(92, ((e.clientX - rect.left) / Math.max(1, rect.width)) * 100)),
+      pctY: Math.max(6, Math.min(92, ((e.clientY - rect.top) / Math.max(1, rect.height)) * 100)),
+    };
+  };
+
   // Convert pointer coordinates on the preview canvas into normalized [0, 1] focal point
   const canvasEventToNormalized = (
     e: React.PointerEvent<HTMLCanvasElement> | React.MouseEvent<HTMLCanvasElement>,
@@ -528,7 +605,62 @@ export const EditorView: React.FC = () => {
     return { x: Number(nx.toFixed(3)), y: Number(ny.toFixed(3)) };
   };
 
+  const commitTextDraft = () => {
+    if (!textDraft) return;
+    const txt = textDraft.value.trim();
+    if (txt) {
+      const totalMs = Math.max(1000, getTotalTimelineDurationMs(clips));
+      const startMs = Math.max(0, Math.round(currentTimeMs));
+      const endMs = Math.min(totalMs, startMs + 3500);
+      addAnnotation({
+        kind: 'text',
+        startMs,
+        endMs: Math.max(startMs + 500, endMs),
+        color: activeDrawColor,
+        thickness: activeDrawThickness,
+        points: [{ x: textDraft.normX, y: textDraft.normY }],
+        text: txt,
+      });
+      showToast('Added text callout');
+    }
+    setTextDraft(null);
+  };
+
   const handleCanvasPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (activeDrawTool !== 'select' && resolvedNow?.kind === 'video') {
+      setIsPlaying(false);
+      const pt = canvasEventToVideoNorm(e);
+      if (activeDrawTool === 'text') {
+        setTextDraft({
+          canvasPctX: pt.pctX,
+          canvasPctY: pt.pctY,
+          normX: pt.x,
+          normY: pt.y,
+          value: '',
+        });
+        return;
+      }
+      const totalMs = Math.max(1000, getTotalTimelineDurationMs(clips));
+      const startMs = Math.max(0, Math.round(currentTimeMs));
+      const defaultSpan = activeDrawTool === 'blur' ? totalMs : Math.min(totalMs, startMs + 3500);
+      draftAnnotationRef.current = {
+        id: 'draft',
+        kind: activeDrawTool,
+        startMs: activeDrawTool === 'blur' ? 0 : startMs,
+        endMs: Math.max(startMs + 500, defaultSpan),
+        color: activeDrawColor,
+        thickness: activeDrawThickness,
+        points: [{ x: pt.x, y: pt.y }],
+        blurRadius: activeDrawTool === 'blur' ? 14 : undefined,
+      };
+      try {
+        e.currentTarget.setPointerCapture(e.pointerId);
+      } catch {
+        // Ignore synthetic event capture errors
+      }
+      return;
+    }
+
     if (aimMode && selectedBlock) {
       setIsPlaying(false);
       setIsAimDragging(true);
@@ -540,12 +672,59 @@ export const EditorView: React.FC = () => {
   };
 
   const handleCanvasPointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (draftAnnotationRef.current) {
+      const pt = canvasEventToVideoNorm(e);
+      const draft = draftAnnotationRef.current;
+      if (
+        draft.kind === 'arrow' ||
+        draft.kind === 'box' ||
+        draft.kind === 'circle' ||
+        draft.kind === 'blur'
+      ) {
+        if (draft.points.length === 1) draft.points.push({ x: pt.x, y: pt.y });
+        else draft.points[1] = { x: pt.x, y: pt.y };
+      } else {
+        const last = draft.points[draft.points.length - 1];
+        if (!last || Math.hypot(pt.x - last.x, pt.y - last.y) >= 0.004) {
+          draft.points.push({ x: pt.x, y: pt.y });
+        }
+      }
+      return;
+    }
+
     if (!isAimDragging || !aimMode || !selectedBlock) return;
     const pt = canvasEventToNormalized(e);
     updateZoomBlock(selectedBlock.id, { x: pt.x, y: pt.y });
   };
 
   const handleCanvasPointerUp = () => {
+    if (draftAnnotationRef.current) {
+      const finished = draftAnnotationRef.current;
+      draftAnnotationRef.current = null;
+      const isShape =
+        finished.kind === 'arrow' ||
+        finished.kind === 'box' ||
+        finished.kind === 'circle' ||
+        finished.kind === 'blur';
+      const valid = isShape
+        ? finished.points.length >= 2 &&
+          Math.hypot(
+            finished.points[1].x - finished.points[0].x,
+            finished.points[1].y - finished.points[0].y,
+          ) >= 0.015
+        : finished.points.length >= 1;
+      if (valid) {
+        const { id: _ignore, ...rest } = finished;
+        addAnnotation(rest);
+        showToast(
+          finished.kind === 'blur'
+            ? 'Added Privacy Blur region (baked into export)'
+            : `Added ${finished.kind} annotation`,
+        );
+      }
+      return;
+    }
+
     if (isAimDragging && selectedBlock) {
       setIsAimDragging(false);
       showToast(
@@ -555,6 +734,7 @@ export const EditorView: React.FC = () => {
   };
 
   const handleCanvasDoubleClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    if (activeDrawTool !== 'select') return;
     if (resolvedNow?.kind !== 'video' || !resolvedNow.clip.isPrimaryRecording) return;
     const pt = canvasEventToNormalized(e);
     addZoomBlockAt(resolvedNow.sourceTimeMs, pt.x, pt.y);
@@ -804,6 +984,103 @@ export const EditorView: React.FC = () => {
             </div>
           </div>
 
+          {/* Live Canvas Annotation & Privacy Blur Tool Strip (Apple HIG frosted pill) */}
+          <div
+            data-testid="studio-annotation-bar"
+            className="mb-1.5 flex w-full max-w-4xl shrink-0 flex-wrap items-center justify-center gap-1 rounded-full border border-white/10 bg-[#141720]/90 px-2 py-1 backdrop-blur-xl"
+          >
+            {(
+              [
+                { id: 'select', label: 'Select', icon: <MousePointer2 className="h-3 w-3" /> },
+                { id: 'highlight', label: 'Highlight', icon: <Highlighter className="h-3 w-3" /> },
+                { id: 'pen', label: 'Draw', icon: <Pencil className="h-3 w-3" /> },
+                { id: 'arrow', label: 'Arrow', icon: <ArrowUpRight className="h-3 w-3" /> },
+                { id: 'box', label: 'Box', icon: <Square className="h-3 w-3" /> },
+                { id: 'circle', label: 'Circle', icon: <Circle className="h-3 w-3" /> },
+                { id: 'text', label: 'Text', icon: <Type className="h-3 w-3" /> },
+                { id: 'blur', label: 'Blur', icon: <EyeOff className="h-3 w-3" /> },
+              ] as const
+            ).map((tool) => (
+              <button
+                key={tool.id}
+                data-studio-tool={tool.id}
+                onClick={() => {
+                  setActiveDrawTool(tool.id);
+                  if (tool.id !== 'select') {
+                    setAimMode(false);
+                    setIsPlaying(false);
+                  }
+                }}
+                className={`flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold transition active:scale-95 ${
+                  activeDrawTool === tool.id
+                    ? tool.id === 'blur'
+                      ? 'bg-[#0a84ff] text-white shadow-[0_2px_12px_rgba(10,132,255,0.45)]'
+                      : tool.id === 'highlight'
+                        ? 'bg-amber-400 text-zinc-950 shadow-[0_2px_12px_rgba(251,191,36,0.4)]'
+                        : 'bg-[#ff5e3a] text-white shadow-[0_2px_12px_rgba(255,94,58,0.4)]'
+                    : 'text-zinc-300 hover:bg-white/10 hover:text-white'
+                }`}
+              >
+                {tool.icon}
+                <span>{tool.label}</span>
+              </button>
+            ))}
+
+            {activeDrawTool !== 'select' && activeDrawTool !== 'blur' && (
+              <>
+                <span className="mx-0.5 h-4 w-px bg-white/12" />
+                <div className="flex items-center gap-1 px-0.5">
+                  {['#ffd60a', '#ff5e3a', '#30d158', '#0a84ff', '#ffffff'].map((hex) => (
+                    <button
+                      key={hex}
+                      aria-label={`Color ${hex}`}
+                      onClick={() => setActiveDrawColor(hex)}
+                      style={{ backgroundColor: hex }}
+                      className={`h-4 w-4 rounded-full border transition active:scale-90 ${
+                        activeDrawColor === hex
+                          ? 'scale-115 border-white ring-1 ring-white'
+                          : 'border-white/25'
+                      }`}
+                    />
+                  ))}
+                </div>
+                <span className="mx-0.5 h-4 w-px bg-white/12" />
+                <div className="flex items-center gap-0.5">
+                  {(['sm', 'md', 'lg'] as const).map((sz) => (
+                    <button
+                      key={sz}
+                      onClick={() => setActiveDrawThickness(sz)}
+                      className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold uppercase ${
+                        activeDrawThickness === sz
+                          ? 'bg-white/20 text-white'
+                          : 'text-zinc-400 hover:text-white'
+                      }`}
+                    >
+                      {sz === 'sm' ? 'S' : sz === 'md' ? 'M' : 'L'}
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
+
+            {annotations.length > 0 && (
+              <>
+                <span className="mx-0.5 h-4 w-px bg-white/12" />
+                <button
+                  onClick={() => {
+                    clearAnnotations();
+                    showToast('Cleared canvas annotations');
+                  }}
+                  title="Clear all annotations & blurs"
+                  className="flex items-center gap-1 rounded-full px-2 py-1 text-[10px] font-semibold text-red-300 transition hover:bg-red-500/20"
+                >
+                  <Trash2 className="h-3 w-3" />
+                  <span>{annotations.length}</span>
+                </button>
+              </>
+            )}
+          </div>
+
           {/* Diagnostic Error Banner */}
           {videoError && (
             <div className="mb-2 w-full max-w-4xl shrink-0 rounded-xl border border-red-500/35 bg-red-500/12 px-4 py-2 text-center text-xs font-medium text-red-200">
@@ -828,9 +1105,41 @@ export const EditorView: React.FC = () => {
                 onPointerLeave={handleCanvasPointerUp}
                 onDoubleClick={handleCanvasDoubleClick}
                 className={`h-full w-full rounded-2xl border border-white/10 shadow-[0_24px_70px_rgba(0,0,0,0.75)] transition ${
-                  aimMode ? 'cursor-crosshair ring-2 ring-[#14f195]/50' : 'cursor-pointer'
+                  activeDrawTool !== 'select'
+                    ? 'cursor-crosshair ring-2 ring-amber-400/50'
+                    : aimMode
+                      ? 'cursor-crosshair ring-2 ring-[#14f195]/50'
+                      : 'cursor-pointer'
                 }`}
               />
+
+              {/* Inline Text Callout Input when Text tool is clicked on canvas */}
+              {textDraft && (
+                <div
+                  style={{
+                    left: `${textDraft.canvasPctX}%`,
+                    top: `${textDraft.canvasPctY}%`,
+                  }}
+                  className="absolute z-20 -translate-y-1/2"
+                >
+                  <input
+                    autoFocus
+                    value={textDraft.value}
+                    onChange={(e) => setTextDraft({ ...textDraft, value: e.target.value })}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        commitTextDraft();
+                      } else if (e.key === 'Escape') {
+                        setTextDraft(null);
+                      }
+                    }}
+                    onBlur={commitTextDraft}
+                    placeholder="Type callout & press Enter…"
+                    className="w-52 rounded-xl border border-white/30 bg-[#111319]/95 px-3 py-1.5 text-xs font-semibold text-white shadow-2xl backdrop-blur-xl outline-none focus:border-[#ff7b54]"
+                  />
+                </div>
+              )}
 
               {/* Visual Focal Target Reticle locked 1:1 to exact canvas dimensions */}
               {aimMode &&

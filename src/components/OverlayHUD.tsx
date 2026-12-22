@@ -1,16 +1,25 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   GripVertical,
+  Highlighter,
   Mic,
   MicOff,
   MousePointerClick,
   Pause,
+  Pencil,
   Play,
   RotateCcw,
   Square,
   Trash2,
 } from 'lucide-react';
 import type { OverlayCommand, OverlayState } from '@shared/types';
+import {
+  ANNOTATION_COLORS,
+  AnnotationStore,
+  renderAnnotationsToCanvas,
+  type AnnotationTool,
+  type StrokeThickness,
+} from '../../extension/annotationEngine';
 
 function formatTimer(ms: number): string {
   const totalSec = Math.max(0, Math.floor(ms / 1000));
@@ -23,12 +32,16 @@ interface OverlayPillProps {
   state: OverlayState;
   onCommand: (cmd: OverlayCommand) => void;
   draggableWindow?: boolean;
+  drawMode?: boolean;
+  onToggleDraw?: (tool?: AnnotationTool) => void;
 }
 
 export const OverlayPill: React.FC<OverlayPillProps> = ({
   state,
   onCommand,
   draggableWindow = false,
+  drawMode = false,
+  onToggleDraw,
 }) => {
   const [clickFlash, setClickFlash] = useState(false);
 
@@ -66,13 +79,13 @@ export const OverlayPill: React.FC<OverlayPillProps> = ({
 
   return (
     <div
-      className={`flex items-center gap-2.5 rounded-full border bg-[#111319]/95 px-3 py-2 shadow-[0_20px_60px_rgba(0,0,0,0.85)] ring-1 ring-white/5 backdrop-blur-2xl transition-colors duration-200 ${
+      className={`flex items-center gap-2 rounded-full border bg-[#111319]/95 px-3 py-2 shadow-[0_20px_60px_rgba(0,0,0,0.85)] ring-1 ring-white/5 backdrop-blur-2xl transition-colors duration-200 ${
         clickFlash ? 'border-[#14f195]/60' : 'border-white/15'
       }`}
     >
       {/* Drag grip for frameless Electron overlay */}
       <div
-        className={`${draggableWindow ? 'app-drag cursor-grab active:cursor-grabbing' : ''} flex items-center pl-1 text-zinc-500`}
+        className={`${draggableWindow && !drawMode ? 'app-drag cursor-grab active:cursor-grabbing' : ''} flex items-center pl-1 text-zinc-500`}
         title="Drag overlay bar"
       >
         <GripVertical className="h-4 w-4" />
@@ -137,6 +150,37 @@ export const OverlayPill: React.FC<OverlayPillProps> = ({
         <span className="font-mono tabular-nums">{state.clickCount}</span>
       </div>
 
+      {/* Live Desktop Highlight & Draw Tools (when supported) */}
+      {onToggleDraw && (
+        <>
+          <div className="h-5 w-px bg-white/10" />
+          <button
+            onClick={() => onToggleDraw('highlighter')}
+            title="Live Desktop Highlighter & Annotations"
+            className={`app-no-drag flex items-center gap-1 rounded-full px-2.5 py-1.5 text-[11px] font-semibold transition active:scale-95 ${
+              drawMode
+                ? 'bg-amber-400 text-zinc-950 shadow-[0_0_16px_rgba(251,191,36,0.45)]'
+                : 'bg-white/6 text-zinc-200 hover:bg-white/14 hover:text-white'
+            }`}
+          >
+            <Highlighter className="h-3.5 w-3.5" />
+            <span>Highlight</span>
+          </button>
+          <button
+            onClick={() => onToggleDraw('pen')}
+            title="Draw, Laser, Arrow, Box, Circle, Text & Spotlight"
+            className={`app-no-drag flex items-center gap-1 rounded-full px-2.5 py-1.5 text-[11px] font-semibold transition active:scale-95 ${
+              drawMode
+                ? 'bg-[#0a84ff] text-white'
+                : 'bg-white/6 text-zinc-200 hover:bg-white/14 hover:text-white'
+            }`}
+          >
+            <Pencil className="h-3.5 w-3.5" />
+            <span>Draw</span>
+          </button>
+        </>
+      )}
+
       <div className="h-5 w-px bg-white/10" />
 
       {/* Pause / Resume */}
@@ -180,6 +224,7 @@ export const OverlayPill: React.FC<OverlayPillProps> = ({
 
 /**
  * Standalone entry mounted inside Electron's transparent frameless `#overlay` window.
+ * Supports BOTH compact floating recording dock AND full-screen live desktop Highlight / Draw / Laser / Text / Spotlight canvas!
  */
 export const OverlayWindowApp: React.FC = () => {
   const [state, setState] = useState<OverlayState>({
@@ -191,6 +236,63 @@ export const OverlayWindowApp: React.FC = () => {
     micEnabled: true,
   });
 
+  const [drawMode, setDrawMode] = useState(false);
+  const [tool, setTool] = useState<AnnotationTool>('highlighter');
+  const [color, setColor] = useState<string>('#ffd60a');
+  const [thickness, setThickness] = useState<StrokeThickness>('md');
+  const [spotlightOn, setSpotlightOn] = useState(false);
+  const [spotPos, setSpotPos] = useState<{ x: number; y: number }>({ x: 640, y: 360 });
+  const [textDraft, setTextDraft] = useState<{ x: number; y: number; value: string } | null>(null);
+
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const storeRef = useRef(new AnnotationStore());
+  const isDrawingRef = useRef(false);
+  const isErasingRef = useRef(false);
+  const rafRef = useRef(0);
+
+  const redraw = useCallback(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    const now = performance.now();
+    storeRef.current.pruneExpired(now);
+    renderAnnotationsToCanvas(ctx, window.innerWidth, window.innerHeight, storeRef.current.getAllStrokes(), now);
+    if (storeRef.current.hasEphemeral() || isDrawingRef.current) {
+      if (!rafRef.current) {
+        rafRef.current = requestAnimationFrame(() => {
+          rafRef.current = 0;
+          redraw();
+        });
+      }
+    }
+  }, []);
+
+  const exitDrawMode = useCallback(() => {
+    setDrawMode(false);
+    setSpotlightOn(false);
+    setTextDraft(null);
+    void window.electronAPI?.setOverlayDrawMode?.(false);
+  }, []);
+
+  const handleToggleDraw = useCallback(
+    (requestedTool?: AnnotationTool) => {
+      if (drawMode && (!requestedTool || requestedTool === tool)) {
+        exitDrawMode();
+        return;
+      }
+      if (requestedTool) {
+        setTool(requestedTool);
+        if (requestedTool === 'highlighter') setColor('#ffd60a');
+      }
+      if (!drawMode) {
+        setDrawMode(true);
+        void window.electronAPI?.setOverlayDrawMode?.(true);
+      }
+    },
+    [drawMode, exitDrawMode, tool],
+  );
+
   useEffect(() => {
     document.documentElement.style.backgroundColor = 'transparent';
     document.body.style.backgroundColor = 'transparent';
@@ -200,13 +302,241 @@ export const OverlayWindowApp: React.FC = () => {
     return window.electronAPI.onOverlayState((next) => setState(next));
   }, []);
 
+  useEffect(() => {
+    if (!drawMode) return;
+    const resize = () => {
+      const canvas = canvasRef.current;
+      if (!canvas) return;
+      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      canvas.width = Math.round(window.innerWidth * dpr);
+      canvas.height = Math.round(window.innerHeight * dpr);
+      const ctx = canvas.getContext('2d');
+      ctx?.setTransform(dpr, 0, 0, dpr, 0, 0);
+      redraw();
+    };
+    resize();
+    window.addEventListener('resize', resize);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        exitDrawMode();
+      } else if ((e.metaKey || e.ctrlKey) && e.code === 'KeyZ') {
+        e.preventDefault();
+        if (e.shiftKey) storeRef.current.redo();
+        else storeRef.current.undo();
+        redraw();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('resize', resize);
+      window.removeEventListener('keydown', onKey);
+      if (rafRef.current) cancelAnimationFrame(rafRef.current);
+      rafRef.current = 0;
+    };
+  }, [drawMode, exitDrawMode, redraw]);
+
+  const commitText = () => {
+    if (!textDraft) return;
+    if (textDraft.value.trim()) {
+      storeRef.current.addTextStroke(color, textDraft.x, textDraft.y, textDraft.value, performance.now(), thickness);
+      redraw();
+    }
+    setTextDraft(null);
+  };
+
+  if (!drawMode) {
+    return (
+      <div className="flex h-full w-full items-center justify-center bg-transparent p-3">
+        <OverlayPill
+          state={state}
+          draggableWindow
+          drawMode={false}
+          onToggleDraw={handleToggleDraw}
+          onCommand={(cmd) => window.electronAPI?.sendOverlayCommand(cmd)}
+        />
+      </div>
+    );
+  }
+
   return (
-    <div className="flex h-full w-full items-center justify-center bg-transparent p-3">
-      <OverlayPill
-        state={state}
-        draggableWindow
-        onCommand={(cmd) => window.electronAPI?.sendOverlayCommand(cmd)}
+    <div
+      className="fixed inset-0 bg-transparent"
+      onPointerMove={(e) => setSpotPos({ x: e.clientX, y: e.clientY })}
+    >
+      {spotlightOn && (
+        <div
+          className="pointer-events-none fixed inset-0"
+          style={{
+            background: `radial-gradient(circle 136px at ${spotPos.x}px ${spotPos.y}px, transparent 0%, rgba(8, 10, 14, 0.56) 100%)`,
+          }}
+        />
+      )}
+
+      <canvas
+        ref={canvasRef}
+        onPointerDown={(e) => {
+          if (e.button !== 0 || tool === 'pointer') return;
+          if (tool === 'text') {
+            setTextDraft({ x: e.clientX, y: e.clientY, value: '' });
+            return;
+          }
+          if (tool === 'eraser') {
+            isErasingRef.current = true;
+            if (storeRef.current.eraseAt(e.clientX, e.clientY)) redraw();
+            return;
+          }
+          isDrawingRef.current = true;
+          try {
+            e.currentTarget.setPointerCapture(e.pointerId);
+          } catch {
+            // Ignore
+          }
+          storeRef.current.startStroke(tool, color, e.clientX, e.clientY, performance.now(), thickness);
+          redraw();
+        }}
+        onPointerMove={(e) => {
+          if (isErasingRef.current) {
+            if (storeRef.current.eraseAt(e.clientX, e.clientY)) redraw();
+            return;
+          }
+          if (!isDrawingRef.current) return;
+          storeRef.current.appendPoint(e.clientX, e.clientY);
+          redraw();
+        }}
+        onPointerUp={() => {
+          isErasingRef.current = false;
+          if (isDrawingRef.current) {
+            isDrawingRef.current = false;
+            storeRef.current.finishStroke();
+            redraw();
+          }
+        }}
+        className="fixed inset-0 h-full w-full cursor-crosshair"
       />
+
+      {textDraft && (
+        <input
+          autoFocus
+          value={textDraft.value}
+          onChange={(e) => setTextDraft({ ...textDraft, value: e.target.value })}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') commitText();
+            else if (e.key === 'Escape') setTextDraft(null);
+          }}
+          onBlur={commitText}
+          placeholder="Type callout & Enter…"
+          style={{ left: textDraft.x, top: textDraft.y, borderColor: color }}
+          className="fixed z-30 w-56 -translate-y-1/2 rounded-xl border-2 bg-[#111319]/95 px-3 py-1.5 text-sm font-bold text-white shadow-2xl outline-none"
+        />
+      )}
+
+      {/* Bottom Floating Draw Palette + Recording Pill */}
+      <div className="pointer-events-none fixed inset-x-0 bottom-5 z-20 flex flex-col items-center gap-2 px-4">
+        <div className="pointer-events-auto flex flex-wrap items-center gap-1 rounded-2xl border border-white/15 bg-[#111319]/92 px-2.5 py-1.5 shadow-2xl backdrop-blur-2xl">
+          {(
+            [
+              { id: 'highlighter', label: 'Highlight' },
+              { id: 'pen', label: 'Pen' },
+              { id: 'laser', label: 'Laser' },
+              { id: 'arrow', label: 'Arrow' },
+              { id: 'box', label: 'Box' },
+              { id: 'circle', label: 'Circle' },
+              { id: 'text', label: 'Text' },
+              { id: 'eraser', label: 'Eraser' },
+            ] as const
+          ).map((t) => (
+            <button
+              key={t.id}
+              onClick={() => setTool(t.id)}
+              className={`rounded-full px-2.5 py-1 text-[11px] font-semibold transition ${
+                tool === t.id
+                  ? 'bg-[#0a84ff] text-white'
+                  : 'text-zinc-300 hover:bg-white/10 hover:text-white'
+              }`}
+            >
+              {t.label}
+            </button>
+          ))}
+          <div className="mx-1 h-4 w-px bg-white/12" />
+          {ANNOTATION_COLORS.map((c) => (
+            <button
+              key={c.id}
+              onClick={() => setColor(c.hex)}
+              title={c.label}
+              style={{ backgroundColor: c.hex }}
+              className={`h-4 w-4 rounded-full border transition ${
+                color === c.hex ? 'scale-115 border-white' : 'border-white/25'
+              }`}
+            />
+          ))}
+          <div className="mx-1 h-4 w-px bg-white/12" />
+          {(['sm', 'md', 'lg'] as const).map((sz) => (
+            <button
+              key={sz}
+              onClick={() => setThickness(sz)}
+              className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold uppercase ${
+                thickness === sz ? 'bg-white/20 text-white' : 'text-zinc-400'
+              }`}
+            >
+              {sz === 'sm' ? 'S' : sz === 'md' ? 'M' : 'L'}
+            </button>
+          ))}
+          <div className="mx-1 h-4 w-px bg-white/12" />
+          <button
+            onClick={() => setSpotlightOn((v) => !v)}
+            className={`rounded-full px-2.5 py-1 text-[11px] font-semibold ${
+              spotlightOn ? 'bg-amber-400 text-zinc-950' : 'text-zinc-300 hover:bg-white/10'
+            }`}
+          >
+            Spotlight
+          </button>
+          <button
+            onClick={() => {
+              storeRef.current.undo();
+              redraw();
+            }}
+            className="rounded-full px-2 py-1 text-[11px] font-semibold text-zinc-300 hover:bg-white/10"
+          >
+            Undo
+          </button>
+          <button
+            onClick={() => {
+              storeRef.current.redo();
+              redraw();
+            }}
+            className="rounded-full px-2 py-1 text-[11px] font-semibold text-zinc-300 hover:bg-white/10"
+          >
+            Redo
+          </button>
+          <button
+            onClick={() => {
+              storeRef.current.clear();
+              redraw();
+            }}
+            className="rounded-full px-2 py-1 text-[11px] font-semibold text-red-300 hover:bg-red-500/20"
+          >
+            Clear
+          </button>
+          <button
+            onClick={exitDrawMode}
+            className="rounded-full bg-white/12 px-3 py-1 text-[11px] font-bold text-white hover:bg-white/20"
+          >
+            Back to Apps (Esc)
+          </button>
+        </div>
+
+        <div className="pointer-events-auto">
+          <OverlayPill
+            state={state}
+            drawMode
+            onToggleDraw={handleToggleDraw}
+            onCommand={(cmd) => {
+              if (cmd === 'stop' || cmd === 'discard') exitDrawMode();
+              window.electronAPI?.sendOverlayCommand(cmd);
+            }}
+          />
+        </div>
+      </div>
     </div>
   );
 };
