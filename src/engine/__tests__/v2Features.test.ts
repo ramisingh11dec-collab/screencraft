@@ -112,11 +112,13 @@ describe('v0.2.0 In-Page AnnotationStore', () => {
     expect(store.redo()).toBe(true);
     expect(store.getAllStrokes().length).toBe(2);
 
-    // Eraser removes text callout at (340, 140) and can be undone via redo()
+    // Eraser removes text callout at (340, 140) and Undo restores it cleanly!
     expect(store.eraseAt(340, 140, 16)).toBe(true);
     expect(store.getAllStrokes().map((s) => s.tool)).toEqual(['circle']);
-    expect(store.redo()).toBe(true);
+    expect(store.undo()).toBe(true);
     expect(store.getAllStrokes().length).toBe(2);
+    expect(store.redo()).toBe(true);
+    expect(store.getAllStrokes().map((s) => s.tool)).toEqual(['circle']);
   });
 });
 

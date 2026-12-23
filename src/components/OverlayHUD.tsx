@@ -242,7 +242,7 @@ export const OverlayWindowApp: React.FC = () => {
   const [thickness, setThickness] = useState<StrokeThickness>('md');
   const [spotlightOn, setSpotlightOn] = useState(false);
   const [spotPos, setSpotPos] = useState<{ x: number; y: number }>({ x: 640, y: 360 });
-  const [textDraft, setTextDraft] = useState<{ x: number; y: number; value: string } | null>(null);
+  const [textDraft, setTextDraft] = useState<{ x: number; y: number; value: string; openedAt: number } | null>(null);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const storeRef = useRef(new AnnotationStore());
@@ -377,7 +377,9 @@ export const OverlayWindowApp: React.FC = () => {
         onPointerDown={(e) => {
           if (e.button !== 0 || tool === 'pointer') return;
           if (tool === 'text') {
-            setTextDraft({ x: e.clientX, y: e.clientY, value: '' });
+            e.preventDefault();
+            e.stopPropagation();
+            setTextDraft({ x: e.clientX, y: e.clientY, value: '', openedAt: performance.now() });
             return;
           }
           if (tool === 'eraser') {
@@ -415,19 +417,49 @@ export const OverlayWindowApp: React.FC = () => {
       />
 
       {textDraft && (
-        <input
-          autoFocus
-          value={textDraft.value}
-          onChange={(e) => setTextDraft({ ...textDraft, value: e.target.value })}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') commitText();
-            else if (e.key === 'Escape') setTextDraft(null);
-          }}
-          onBlur={commitText}
-          placeholder="Type callout & Enter…"
+        <div
+          onPointerDown={(e) => e.stopPropagation()}
           style={{ left: textDraft.x, top: textDraft.y, borderColor: color }}
-          className="fixed z-30 w-56 -translate-y-1/2 rounded-xl border-2 bg-[#111319]/95 px-3 py-1.5 text-sm font-bold text-white shadow-2xl outline-none"
-        />
+          className="fixed z-30 flex -translate-y-1/2 items-center gap-1.5 rounded-xl border-2 bg-[#111319]/95 px-2.5 py-1.5 shadow-2xl backdrop-blur-xl"
+        >
+          <input
+            autoFocus
+            value={textDraft.value}
+            onChange={(e) => setTextDraft({ ...textDraft, value: e.target.value })}
+            onKeyDown={(e) => {
+              e.stopPropagation();
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                commitText();
+              } else if (e.key === 'Escape') {
+                e.preventDefault();
+                setTextDraft(null);
+              }
+            }}
+            onBlur={() => {
+              if (performance.now() - textDraft.openedAt < 220) return;
+              if (textDraft.value.trim()) commitText();
+            }}
+            placeholder="Type callout & Enter…"
+            className="w-48 bg-transparent text-sm font-bold text-white placeholder-zinc-400 outline-none"
+          />
+          <button
+            type="button"
+            onPointerDown={(e) => e.preventDefault()}
+            onClick={commitText}
+            className="rounded-full bg-[#30d158] px-2 py-0.5 text-[11px] font-bold text-zinc-950"
+          >
+            Add
+          </button>
+          <button
+            type="button"
+            onPointerDown={(e) => e.preventDefault()}
+            onClick={() => setTextDraft(null)}
+            className="rounded-full bg-white/10 px-1.5 py-0.5 text-[11px] font-bold text-zinc-300"
+          >
+            ✕
+          </button>
+        </div>
       )}
 
       {/* Bottom Floating Draw Palette + Recording Pill */}

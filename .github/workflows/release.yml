@@ -36,7 +36,7 @@ jobs:
             args: --mac dmg zip --arm64
           - id: mac-x64
             label: macOS Intel (x64)
-            os: macos-15
+            os: macos-15-intel
             args: --mac dmg zip --x64
           - id: win-x64
             label: Windows (x64 NSIS)
@@ -94,7 +94,7 @@ jobs:
   publish:
     name: Publish GitHub Release
     needs: [package, extension]
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: always() && startsWith(github.ref, 'refs/tags/v') && needs.extension.result == 'success'
     runs-on: ubuntu-latest
     steps:
       - name: Download all installers

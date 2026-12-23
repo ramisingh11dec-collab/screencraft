@@ -25,6 +25,77 @@ const session: ActiveSession = {
   webcamEnabled: false,
 };
 
+const SESSION_STORAGE_KEY = 'sc_active_session_v3';
+
+async function persistSession(): Promise<void> {
+  try {
+    if (chrome.storage?.session) {
+      await chrome.storage.session.set({
+        [SESSION_STORAGE_KEY]: {
+          mode: session.mode,
+          studioTabId: session.studioTabId,
+          targetTabId: session.targetTabId,
+          targetTabTitle: session.targetTabTitle,
+          micEnabled: session.micEnabled,
+          pushToTalk: session.pushToTalk,
+          webcamEnabled: session.webcamEnabled,
+          camDeviceId: session.camDeviceId,
+        },
+      });
+    }
+  } catch {
+    // Ignore storage.session errors
+  }
+}
+
+async function restoreSessionIfNeeded(): Promise<void> {
+  if (session.mode !== null) return;
+  try {
+    if (chrome.storage?.session) {
+      const data = await chrome.storage.session.get(SESSION_STORAGE_KEY);
+      const saved = data?.[SESSION_STORAGE_KEY];
+      if (saved && saved.mode) {
+        Object.assign(session, saved);
+      }
+    }
+  } catch {
+    // Ignore restore errors
+  }
+}
+
+async function clearPersistedSession(): Promise<void> {
+  session.mode = null;
+  session.streamId = undefined;
+  session.targetTabId = undefined;
+  session.studioTabId = undefined;
+  setRecordingBadge(false);
+  try {
+    if (chrome.storage?.session) {
+      await chrome.storage.session.remove(SESSION_STORAGE_KEY);
+    }
+  } catch {
+    // Ignore
+  }
+}
+
+async function forceStopOffscreenAndCleanup(): Promise<void> {
+  const tabToClean = session.targetTabId;
+  sendTabMessageSafe(tabToClean, { type: 'SC_OVERLAY_TEARDOWN' });
+  await new Promise<void>((resolve) => {
+    try {
+      chrome.runtime.sendMessage({ type: 'SC_OFFSCREEN_DISCARD' }, () => {
+        void chrome.runtime?.lastError;
+        resolve();
+      });
+    } catch {
+      resolve();
+    }
+    setTimeout(resolve, 600);
+  });
+  await closeOffscreenDocument();
+  await clearPersistedSession();
+}
+
 function setRecordingBadge(active: boolean, paused = false): void {
   if (!chrome.action) return;
   if (active) {
@@ -94,17 +165,17 @@ async function beginOffscreenMediaCapture(): Promise<void> {
   });
 
   if (!res.ok) {
-    setRecordingBadge(false);
     sendTabMessageSafe(session.targetTabId, {
       type: 'SC_OVERLAY_TEARDOWN',
       toast: res.error || 'Could not start tab capture',
     });
-    session.mode = null;
     await closeOffscreenDocument();
+    await clearPersistedSession();
     return;
   }
 
   setRecordingBadge(true, false);
+  await persistSession();
   sendTabMessageSafe(session.targetTabId, {
     type: 'SC_OVERLAY_RECORDING_STARTED',
     micEnabled: session.micEnabled && !res.warning,
@@ -117,6 +188,53 @@ async function beginOffscreenMediaCapture(): Promise<void> {
 
 chrome.runtime.onMessage.addListener((msg: any, sender: any, sendResponse: (res?: any) => void) => {
   if (!msg || typeof msg !== 'object') return false;
+
+  if (msg.type === 'SC_GET_STATUS') {
+    void (async () => {
+      await restoreSessionIfNeeded();
+      sendResponse({
+        recording: session.mode === 'offscreen-tab',
+        targetTabTitle: session.targetTabTitle,
+      });
+    })();
+    return true;
+  }
+
+  if (msg.type === 'SC_STOP_ACTIVE_RECORDING') {
+    void (async () => {
+      await restoreSessionIfNeeded();
+      if (session.mode === 'offscreen-tab') {
+        setRecordingBadge(false);
+        sendTabMessageSafe(session.targetTabId, { type: 'SC_OVERLAY_TEARDOWN' });
+        chrome.runtime.sendMessage({ type: 'SC_OFFSCREEN_STOP' }, () => {
+          void chrome.runtime?.lastError;
+        });
+        // Safety net: ensure offscreen document & mic ALWAYS close even if MediaRecorder hangs
+        setTimeout(() => {
+          if (session.mode === 'offscreen-tab') {
+            void forceStopOffscreenAndCleanup();
+          }
+        }, 3500);
+      } else {
+        await forceStopOffscreenAndCleanup();
+      }
+      sendResponse({ ok: true });
+    })();
+    return true;
+  }
+
+  // Heartbeat from offscreen recorder: verify target tab is still open, else release mic immediately!
+  if (msg.type === 'SC_OFFSCREEN_HEARTBEAT') {
+    const tabId = msg.tabId;
+    if (typeof tabId === 'number') {
+      chrome.tabs.get(tabId, (tab: any) => {
+        if (chrome.runtime.lastError || !tab) {
+          void forceStopOffscreenAndCleanup();
+        }
+      });
+    }
+    return false;
+  }
 
   // 1-Click Zero-Tab-Switch Recording launched from Popup!
   if (msg.type === 'SC_START_TAB_CAPTURE') {
@@ -133,6 +251,7 @@ chrome.runtime.onMessage.addListener((msg: any, sender: any, sendResponse: (res?
         session.countdownEnabled = Boolean(msg.countdownEnabled);
         session.pushToTalk = Boolean(msg.pushToTalk);
         session.webcamEnabled = Boolean(msg.webcamEnabled);
+        await persistSession();
 
         if (session.countdownEnabled) {
           sendTabMessageSafe(session.targetTabId, {
@@ -164,10 +283,7 @@ chrome.runtime.onMessage.addListener((msg: any, sender: any, sendResponse: (res?
 
   // Countdown canceled before recording began
   if (msg.type === 'SC_OVERLAY_COUNTDOWN_CANCELED') {
-    session.mode = null;
-    session.streamId = undefined;
-    setRecordingBadge(false);
-    void closeOffscreenDocument();
+    void forceStopOffscreenAndCleanup();
     sendResponse({ ok: true });
     return false;
   }
@@ -175,42 +291,38 @@ chrome.runtime.onMessage.addListener((msg: any, sender: any, sendResponse: (res?
   // Toolbar controls from the in-page Shadow DOM floating dock
   if (msg.type === 'SC_OVERLAY_CMD') {
     const cmd = msg.command as string;
-    if (session.mode === 'offscreen-tab') {
-      if (cmd === 'pause') {
-        setRecordingBadge(true, true);
-        chrome.runtime.sendMessage({ type: 'SC_OFFSCREEN_PAUSE' });
-      } else if (cmd === 'resume') {
-        setRecordingBadge(true, false);
-        chrome.runtime.sendMessage({ type: 'SC_OFFSCREEN_RESUME' });
-      } else if (cmd === 'set-mic') {
-        chrome.runtime.sendMessage({ type: 'SC_OFFSCREEN_SET_MIC', enabled: Boolean(msg.enabled) });
-      } else if (cmd === 'restart') {
-        chrome.runtime.sendMessage({ type: 'SC_OFFSCREEN_RESET_CHUNKS' });
-      } else if (cmd === 'stop') {
-        setRecordingBadge(false);
-        sendTabMessageSafe(session.targetTabId, { type: 'SC_OVERLAY_TEARDOWN' });
-        chrome.runtime.sendMessage({ type: 'SC_OFFSCREEN_STOP' });
-      } else if (cmd === 'discard') {
-        setRecordingBadge(false);
-        sendTabMessageSafe(session.targetTabId, { type: 'SC_OVERLAY_TEARDOWN' });
-        chrome.runtime.sendMessage({ type: 'SC_OFFSCREEN_DISCARD' }, () => {
-          void closeOffscreenDocument();
-        });
-        session.mode = null;
+    void (async () => {
+      await restoreSessionIfNeeded();
+      if (session.mode === 'offscreen-tab') {
+        if (cmd === 'pause') {
+          setRecordingBadge(true, true);
+          chrome.runtime.sendMessage({ type: 'SC_OFFSCREEN_PAUSE' });
+        } else if (cmd === 'resume') {
+          setRecordingBadge(true, false);
+          chrome.runtime.sendMessage({ type: 'SC_OFFSCREEN_RESUME' });
+        } else if (cmd === 'set-mic') {
+          chrome.runtime.sendMessage({ type: 'SC_OFFSCREEN_SET_MIC', enabled: Boolean(msg.enabled) });
+        } else if (cmd === 'restart') {
+          chrome.runtime.sendMessage({ type: 'SC_OFFSCREEN_RESET_CHUNKS' });
+        } else if (cmd === 'stop') {
+          setRecordingBadge(false);
+          sendTabMessageSafe(session.targetTabId, { type: 'SC_OVERLAY_TEARDOWN' });
+          chrome.runtime.sendMessage({ type: 'SC_OFFSCREEN_STOP' });
+        } else if (cmd === 'discard') {
+          await forceStopOffscreenAndCleanup();
+        }
       }
-    }
-    sendResponse({ ok: true });
-    return false;
+      sendResponse({ ok: true });
+    })();
+    return true;
   }
 
   // Offscreen recorder saved finished video + telemetry to IndexedDB -> open Studio Editor!
   if (msg.type === 'SC_RECORDING_READY') {
     const tabToClean = msg.tabId ?? session.targetTabId;
-    setRecordingBadge(false);
     sendTabMessageSafe(tabToClean, { type: 'SC_OVERLAY_TEARDOWN' });
-    session.mode = null;
-    session.streamId = undefined;
     void closeOffscreenDocument();
+    void clearPersistedSession();
 
     const params = new URLSearchParams();
     params.set('ext', '1');
@@ -224,13 +336,12 @@ chrome.runtime.onMessage.addListener((msg: any, sender: any, sendResponse: (res?
   }
 
   if (msg.type === 'SC_OFFSCREEN_ERROR') {
-    setRecordingBadge(false);
     sendTabMessageSafe(session.targetTabId, {
       type: 'SC_OVERLAY_TEARDOWN',
       toast: msg.error || 'Recording error',
     });
-    session.mode = null;
     void closeOffscreenDocument();
+    void clearPersistedSession();
     return false;
   }
 
@@ -320,14 +431,60 @@ chrome.runtime.onMessage.addListener((msg: any, sender: any, sendResponse: (res?
 });
 
 chrome.tabs.onRemoved.addListener((tabId: number) => {
-  if (session.mode === 'offscreen-tab' && tabId === session.targetTabId) {
-    setRecordingBadge(false);
-    chrome.runtime.sendMessage({ type: 'SC_OFFSCREEN_STOP' });
-  } else if (tabId === session.studioTabId) {
-    setRecordingBadge(false);
-    sendTabMessageSafe(session.targetTabId, { type: 'SC_TELEMETRY_END' });
-    session.studioTabId = undefined;
-    session.targetTabId = undefined;
-    session.mode = null;
-  }
+  void (async () => {
+    await restoreSessionIfNeeded();
+    if (session.mode === 'offscreen-tab' && tabId === session.targetTabId) {
+      setRecordingBadge(false);
+      chrome.runtime.sendMessage({ type: 'SC_OFFSCREEN_STOP' }, () => {
+        void chrome.runtime?.lastError;
+      });
+      // Fallback: guarantee mic/offscreen closes cleanly even if stop hangs
+      setTimeout(() => {
+        if (session.mode === 'offscreen-tab') {
+          void forceStopOffscreenAndCleanup();
+        }
+      }, 3000);
+    } else if (tabId === session.studioTabId) {
+      sendTabMessageSafe(session.targetTabId, { type: 'SC_TELEMETRY_END' });
+      await clearPersistedSession();
+    }
+  })();
 });
+
+// If the recorded tab navigates to a new page during recording, re-attach the floating dock
+// cleanly (or stop cleanly if navigated to a non-scriptable chrome:// page) so the mic is NEVER orphaned!
+chrome.tabs.onUpdated.addListener((tabId: number, changeInfo: any, tab: any) => {
+  if (changeInfo.status !== 'complete') return;
+  void (async () => {
+    await restoreSessionIfNeeded();
+    if (session.mode !== 'offscreen-tab' || tabId !== session.targetTabId) return;
+    const url = tab?.url || '';
+    if (url.startsWith('http://') || url.startsWith('https://')) {
+      try {
+        await chrome.scripting.executeScript({
+          target: { tabId },
+          files: ['content-studio-overlay.js'],
+        });
+        sendTabMessageSafe(tabId, {
+          type: 'SC_OVERLAY_RECORDING_STARTED',
+          micEnabled: session.micEnabled,
+          pushToTalk: session.pushToTalk,
+          webcamEnabled: session.webcamEnabled,
+          camDeviceId: session.camDeviceId,
+        });
+      } catch {
+        // Non-fatal
+      }
+    }
+  })();
+});
+
+if (chrome.windows?.onRemoved) {
+  chrome.windows.onRemoved.addListener(() => {
+    chrome.windows.getAll({}, (wins: any[]) => {
+      if (!wins || wins.length === 0) {
+        void forceStopOffscreenAndCleanup();
+      }
+    });
+  });
+}

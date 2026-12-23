@@ -122,7 +122,15 @@ function strokeHitTest(stroke: AnnotationStroke, x: number, y: number, radius: n
 export class AnnotationStore {
   private strokes: AnnotationStroke[] = [];
   private activeStroke: AnnotationStroke | null = null;
-  private redoStack: AnnotationStroke[] = [];
+  private undoStack: AnnotationStroke[][] = [];
+  private redoStack: AnnotationStroke[][] = [];
+
+  private pushSnapshot(): void {
+    const persistent = this.strokes.filter((s) => !s.ephemeral);
+    this.undoStack.push(persistent.map((s) => ({ ...s, points: [...s.points] })));
+    if (this.undoStack.length > 60) this.undoStack.shift();
+    this.redoStack = [];
+  }
 
   public startStroke(
     tool: Exclude<AnnotationTool, 'pointer' | 'eraser' | 'text'>,
@@ -142,9 +150,6 @@ export class AnnotationStore {
       ephemeral: tool === 'laser',
     };
     this.activeStroke = stroke;
-    if (!stroke.ephemeral) {
-      this.redoStack = [];
-    }
     return stroke;
   }
 
@@ -158,6 +163,7 @@ export class AnnotationStore {
   ): AnnotationStroke | null {
     const cleaned = text.trim();
     if (!cleaned) return null;
+    this.pushSnapshot();
     const stroke: AnnotationStroke = {
       id: `txt_${nowMs}_${Math.random().toString(36).slice(2, 6)}`,
       tool: 'text',
@@ -168,7 +174,6 @@ export class AnnotationStore {
       text: cleaned,
     };
     this.strokes.push(stroke);
-    this.redoStack = [];
     return stroke;
   }
 
@@ -195,6 +200,9 @@ export class AnnotationStore {
     const done = this.activeStroke;
     this.activeStroke = null;
     if (done.points.length >= 1) {
+      if (!done.ephemeral) {
+        this.pushSnapshot();
+      }
       this.strokes.push(done);
     }
     return done;
@@ -203,8 +211,8 @@ export class AnnotationStore {
   public eraseAt(x: number, y: number, radius = 18): boolean {
     for (let i = this.strokes.length - 1; i >= 0; i--) {
       if (!this.strokes[i].ephemeral && strokeHitTest(this.strokes[i], x, y, radius)) {
-        const [removed] = this.strokes.splice(i, 1);
-        this.redoStack.push(removed);
+        this.pushSnapshot();
+        this.strokes.splice(i, 1);
         return true;
       }
     }
@@ -216,25 +224,27 @@ export class AnnotationStore {
       this.activeStroke = null;
       return true;
     }
-    for (let i = this.strokes.length - 1; i >= 0; i--) {
-      if (!this.strokes[i].ephemeral) {
-        const [removed] = this.strokes.splice(i, 1);
-        this.redoStack.push(removed);
-        return true;
-      }
-    }
-    return false;
+    const prev = this.undoStack.pop();
+    if (!prev) return false;
+    const currentPersistent = this.strokes.filter((s) => !s.ephemeral);
+    const ephemeral = this.strokes.filter((s) => s.ephemeral);
+    this.redoStack.push(currentPersistent.map((s) => ({ ...s, points: [...s.points] })));
+    this.strokes = [...prev, ...ephemeral];
+    return true;
   }
 
   public redo(): boolean {
-    const restored = this.redoStack.pop();
-    if (!restored) return false;
-    this.strokes.push(restored);
+    const next = this.redoStack.pop();
+    if (!next) return false;
+    const currentPersistent = this.strokes.filter((s) => !s.ephemeral);
+    const ephemeral = this.strokes.filter((s) => s.ephemeral);
+    this.undoStack.push(currentPersistent.map((s) => ({ ...s, points: [...s.points] })));
+    this.strokes = [...next, ...ephemeral];
     return true;
   }
 
   public canUndo(): boolean {
-    return Boolean(this.activeStroke) || this.strokes.some((s) => !s.ephemeral);
+    return Boolean(this.activeStroke) || this.undoStack.length > 0;
   }
 
   public canRedo(): boolean {
@@ -242,9 +252,12 @@ export class AnnotationStore {
   }
 
   public clear(): void {
+    const hasPersistent = this.strokes.some((s) => !s.ephemeral);
+    if (hasPersistent) {
+      this.pushSnapshot();
+    }
     this.activeStroke = null;
     this.strokes = [];
-    this.redoStack = [];
   }
 
   public pruneExpired(nowMs = performance.now()): boolean {

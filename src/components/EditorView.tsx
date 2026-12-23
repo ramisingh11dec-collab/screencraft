@@ -87,6 +87,7 @@ export const EditorView: React.FC = () => {
     normX: number;
     normY: number;
     value: string;
+    openedAt: number;
   } | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [videoError, setVideoError] = useState<string | null>(null);
@@ -266,6 +267,13 @@ export const EditorView: React.FC = () => {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      if (e.key === 'Escape') {
+        const st = useEditorStore.getState();
+        if (st.activeDrawTool !== 'select') {
+          st.setActiveDrawTool('select');
+          return;
+        }
+      }
       if (e.code === 'Space') {
         e.preventDefault();
         const st = useEditorStore.getState();
@@ -631,12 +639,15 @@ export const EditorView: React.FC = () => {
       setIsPlaying(false);
       const pt = canvasEventToVideoNorm(e);
       if (activeDrawTool === 'text') {
+        e.preventDefault();
+        e.stopPropagation();
         setTextDraft({
           canvasPctX: pt.pctX,
           canvasPctY: pt.pctY,
           normX: pt.x,
           normY: pt.y,
           value: '',
+          openedAt: performance.now(),
         });
         return;
       }
@@ -1116,28 +1127,50 @@ export const EditorView: React.FC = () => {
               {/* Inline Text Callout Input when Text tool is clicked on canvas */}
               {textDraft && (
                 <div
+                  onPointerDown={(e) => e.stopPropagation()}
                   style={{
                     left: `${textDraft.canvasPctX}%`,
                     top: `${textDraft.canvasPctY}%`,
                   }}
-                  className="absolute z-20 -translate-y-1/2"
+                  className="absolute z-20 flex -translate-y-1/2 items-center gap-1.5 rounded-xl border border-white/30 bg-[#111319]/95 px-2.5 py-1.5 shadow-2xl backdrop-blur-xl"
                 >
                   <input
                     autoFocus
                     value={textDraft.value}
                     onChange={(e) => setTextDraft({ ...textDraft, value: e.target.value })}
                     onKeyDown={(e) => {
+                      e.stopPropagation();
                       if (e.key === 'Enter') {
                         e.preventDefault();
                         commitTextDraft();
                       } else if (e.key === 'Escape') {
+                        e.preventDefault();
                         setTextDraft(null);
                       }
                     }}
-                    onBlur={commitTextDraft}
-                    placeholder="Type callout & press Enter…"
-                    className="w-52 rounded-xl border border-white/30 bg-[#111319]/95 px-3 py-1.5 text-xs font-semibold text-white shadow-2xl backdrop-blur-xl outline-none focus:border-[#ff7b54]"
+                    onBlur={() => {
+                      if (performance.now() - textDraft.openedAt < 220) return;
+                      if (textDraft.value.trim()) commitTextDraft();
+                    }}
+                    placeholder="Type callout & Enter…"
+                    className="w-44 bg-transparent text-xs font-semibold text-white placeholder-zinc-400 outline-none"
                   />
+                  <button
+                    type="button"
+                    onPointerDown={(e) => e.preventDefault()}
+                    onClick={commitTextDraft}
+                    className="rounded-full bg-[#30d158] px-2 py-0.5 text-[10px] font-bold text-zinc-950 hover:brightness-110"
+                  >
+                    Add
+                  </button>
+                  <button
+                    type="button"
+                    onPointerDown={(e) => e.preventDefault()}
+                    onClick={() => setTextDraft(null)}
+                    className="rounded-full bg-white/10 px-1.5 py-0.5 text-[10px] font-bold text-zinc-300 hover:bg-red-500/30 hover:text-white"
+                  >
+                    ✕
+                  </button>
                 </div>
               )}
 

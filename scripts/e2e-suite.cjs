@@ -1199,7 +1199,33 @@ async function runSuite() {
       canvas.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, clientX: 480, clientY: 280, button: 0 }));
       await new Promise(r => setTimeout(r, 60));
 
-      api.addText(220, 180, 'Important step');
+      // 3b. Click Text tool -> click canvas -> type letters that collide with hotkeys ('h','d','t','o','v','a','r','e')!
+      // Verify text input box stays open, host page NEVER receives the keys, and Enter commits the text stroke!
+      let hostGotKeyWhileTyping = false;
+      const hostKeyTrap = () => { hostGotKeyWhileTyping = true; };
+      document.addEventListener('keydown', hostKeyTrap);
+
+      shadow.querySelector('[data-cmd="text-quick"]').click();
+      await new Promise(r => setTimeout(r, 40));
+      canvas.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, clientX: 240, clientY: 190, button: 0 }));
+      await new Promise(r => setTimeout(r, 40));
+
+      const textBox = shadow.querySelector('.sc-text-box');
+      const textInput = shadow.querySelector('.sc-text-input');
+      const textBoxVisibleBeforeTyping = Boolean(textBox && getComputedStyle(textBox).display !== 'none');
+
+      // Type "Hello Demo" char by char dispatching real composed Shadow DOM keydown events!
+      const phrase = 'Hello Demo';
+      for (const ch of phrase) {
+        const kd = new KeyboardEvent('keydown', { key: ch, bubbles: true, composed: true });
+        textInput.dispatchEvent(kd);
+        textInput.value += ch;
+      }
+      const textBoxStillOpenWhileTyping = Boolean(textBox && getComputedStyle(textBox).display !== 'none') && textInput.value === phrase;
+      textInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, composed: true }));
+      await new Promise(r => setTimeout(r, 50));
+      document.removeEventListener('keydown', hostKeyTrap);
+
       const strokeCountAfterDraw = api.getState().strokeCount;
       const ctx = canvas.getContext('2d');
       const px = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
@@ -1243,6 +1269,9 @@ async function runSuite() {
         keyBlurred,
         blurredCountMid,
         strokeCountAfterDraw,
+        textBoxVisibleBeforeTyping,
+        textBoxStillOpenWhileTyping,
+        hostGotKeyWhileTyping,
         drawnPixels,
         strokeCountAfterUndo,
         strokeCountAfterRedo,
@@ -1267,6 +1296,10 @@ async function runSuite() {
     assert(
       suiteResult.emailBlurred && suiteResult.keyBlurred && suiteResult.blurredCountMid === 2 && suiteResult.emailFilter.includes('blur'),
       `Live Privacy Blur failed: ${JSON.stringify(suiteResult)}`,
+    );
+    assert(
+      suiteResult.textBoxVisibleBeforeTyping && suiteResult.textBoxStillOpenWhileTyping && !suiteResult.hostGotKeyWhileTyping,
+      `Text tool typing regression (disappeared on keystroke or leaked key to host page): ${JSON.stringify({ visible: suiteResult.textBoxVisibleBeforeTyping, stayedOpen: suiteResult.textBoxStillOpenWhileTyping, leakedToHost: suiteResult.hostGotKeyWhileTyping })}`,
     );
     assert(
       suiteResult.strokeCountAfterDraw === 2 && suiteResult.drawnPixels > 20 && suiteResult.strokeCountAfterUndo === 1 && suiteResult.strokeCountAfterRedo === 2,
@@ -1323,11 +1356,26 @@ async function runSuite() {
       canvas.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, clientX: r.left + r.width * 0.55, clientY: r.top + r.height * 0.72, button: 0 }));
       await new Promise(r => setTimeout(r, 100));
 
-      // Switch to Draw inspector tab and confirm Overlays (2)
+      // 3. Add Text callout on Studio canvas (type "Hello Studio" & click Add)
+      bar.querySelector('[data-studio-tool="text"]').click();
+      await new Promise(r => setTimeout(r, 60));
+      canvas.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, clientX: r.left + r.width * 0.45, clientY: r.top + r.height * 0.3, button: 0 }));
+      await new Promise(r => setTimeout(r, 80));
+      const studioTxtInput = document.querySelector('input[placeholder*="callout"]');
+      if (!studioTxtInput) throw new Error('Studio inline text input did not appear');
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+      setter.call(studioTxtInput, 'Hello Studio');
+      studioTxtInput.dispatchEvent(new Event('input', { bubbles: true }));
+      await new Promise(r => setTimeout(r, 40));
+      const addBtn = [...document.querySelectorAll('button')].find(b => b.textContent.trim() === 'Add');
+      addBtn?.click();
+      await new Promise(r => setTimeout(r, 100));
+
+      // Switch to Draw inspector tab and confirm Overlays (3)
       const drawTab = [...document.querySelectorAll('aside button')].find(b => b.textContent.trim() === 'Draw');
       drawTab?.click();
       await new Promise(r => setTimeout(r, 120));
-      const hasTwoOverlays = document.body.innerText.toLowerCase().includes('overlays (2)');
+      const hasThreeOverlays = document.body.innerText.toLowerCase().includes('overlays (3)');
 
       // Switch to Cursor tab -> verify Highlight Cursor Halo & Cursor Spotlight toggles exist & toggle ON!
       const cursorTab = [...document.querySelectorAll('aside button')].find(b => b.textContent.trim() === 'Cursor');
@@ -1342,10 +1390,10 @@ async function runSuite() {
       const haloChecked = switches[2]?.getAttribute('aria-checked');
       const spotlightChecked = switches[3]?.getAttribute('aria-checked');
 
-      return { hasTwoOverlays, hasHaloText, hasSpotlightText, haloChecked, spotlightChecked };
+      return { hasThreeOverlays, hasHaloText, hasSpotlightText, haloChecked, spotlightChecked };
     })()`);
 
-    assert(studioToolsRes.hasTwoOverlays, `Studio canvas Highlight + Privacy Blur did not register 2 overlays: ${JSON.stringify(studioToolsRes)}`);
+    assert(studioToolsRes.hasThreeOverlays, `Studio canvas Highlight + Privacy Blur + Text did not register 3 overlays: ${JSON.stringify(studioToolsRes)}`);
     assert(
       studioToolsRes.hasHaloText && studioToolsRes.hasSpotlightText && studioToolsRes.haloChecked === 'true' && studioToolsRes.spotlightChecked === 'true',
       `Studio Cursor Halo / Spotlight toggles failed: ${JSON.stringify(studioToolsRes)}`,

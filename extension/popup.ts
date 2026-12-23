@@ -96,6 +96,15 @@ async function populateDevices(
 async function initPopup(): Promise<void> {
   const prefs = await loadPrefs();
   const [activeTab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  const activeStatus = await new Promise<{ recording: boolean; targetTabTitle?: string }>((resolve) => {
+    try {
+      chrome.runtime.sendMessage({ type: 'SC_GET_STATUS' }, (r: any) =>
+        resolve(r || { recording: false }),
+      );
+    } catch {
+      resolve({ recording: false });
+    }
+  });
 
   const modeTabBtn = document.getElementById('mode-tab') as HTMLButtonElement;
   const modeScreenBtn = document.getElementById('mode-screen') as HTMLButtonElement;
@@ -140,6 +149,14 @@ async function initPopup(): Promise<void> {
     }
     if (camSelect.options.length > 1) {
       camSelect.style.display = prefs.webcamEnabled || prefs.mode === 'camera' ? 'block' : 'none';
+    }
+
+    if (activeStatus.recording) {
+      statusDot.classList.remove('warn');
+      headingEl.textContent = `Recording: ${(activeStatus.targetTabTitle || 'Active Tab').slice(0, 32)}`;
+      subEl.textContent = 'Recording in progress — stop anytime to open Studio Editor';
+      btnStart.textContent = '■ Stop Recording & Open Studio';
+      return;
     }
 
     if (prefs.mode === 'tab') {
@@ -236,6 +253,15 @@ async function initPopup(): Promise<void> {
 
   btnStart.addEventListener('click', async () => {
     errorBox.style.display = 'none';
+    if (activeStatus.recording) {
+      btnStart.disabled = true;
+      btnStart.textContent = 'Finishing…';
+      await new Promise<void>((resolve) => {
+        chrome.runtime.sendMessage({ type: 'SC_STOP_ACTIVE_RECORDING' }, () => resolve());
+      });
+      window.close();
+      return;
+    }
     if (prefs.mode === 'camera') {
       await openStudioTab('camera');
       return;

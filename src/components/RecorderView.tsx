@@ -497,11 +497,54 @@ export const RecorderView: React.FC<RecorderViewProps> = ({ onOpenProject }) => 
     }
   }, []);
 
+  // Release preview & active media hardware immediately on window/tab close or background hide
+  useEffect(() => {
+    const releasePreviewHardware = () => {
+      previewWebcamStreamRef.current?.getTracks().forEach((t) => t.stop());
+      previewWebcamStreamRef.current = null;
+      previewMicStreamRef.current?.getTracks().forEach((t) => t.stop());
+      previewMicStreamRef.current = null;
+      if (!isRecordingRef.current) {
+        audioCtxRef.current?.close().catch(() => {});
+        audioCtxRef.current = null;
+        setMicPreviewLevel(0);
+      }
+    };
+    const releaseAllOnExit = () => {
+      releasePreviewHardware();
+      for (const s of activeStreamsRef.current) {
+        s.getTracks().forEach((t) => t.stop());
+      }
+      activeStreamsRef.current = [];
+      micTrackRef.current?.stop();
+      micTrackRef.current = null;
+      audioCtxRef.current?.close().catch(() => {});
+      audioCtxRef.current = null;
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden' && !isRecordingRef.current) {
+        releasePreviewHardware();
+      }
+    };
+    window.addEventListener('pagehide', releaseAllOnExit);
+    window.addEventListener('beforeunload', releaseAllOnExit);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.removeEventListener('pagehide', releaseAllOnExit);
+      window.removeEventListener('beforeunload', releaseAllOnExit);
+      document.removeEventListener('visibilitychange', onVisibility);
+      releaseAllOnExit();
+    };
+  }, []);
+
+  // Only open a live preview mic stream when the user actively enables Mic (never grab OS mic silently on initial page load!)
+  const micTouchedByUserRef = useRef(false);
+
   useEffect(() => {
     let active = true;
     let stopMeter = () => {};
 
-    if (!micEnabled || overlayState) {
+    if (!micEnabled || overlayState || !micTouchedByUserRef.current) {
       previewMicStreamRef.current?.getTracks().forEach((t) => t.stop());
       previewMicStreamRef.current = null;
       setMicPreviewLevel(0);
@@ -1853,7 +1896,10 @@ export const RecorderView: React.FC<RecorderViewProps> = ({ onOpenProject }) => 
                   }`}
                 >
                   <button
-                    onClick={() => setMicEnabled((v) => !v)}
+                    onClick={() => {
+                      micTouchedByUserRef.current = true;
+                      setMicEnabled((v) => !v);
+                    }}
                     className="flex items-center gap-2.5 px-3.5 py-2.5 text-xs font-medium transition active:scale-95"
                   >
                     {micEnabled ? (

@@ -47,7 +47,11 @@ type CursorFxMode = 'ripples' | 'halo' | 'spotlight' | 'off';
   let rippleLayerEl: HTMLDivElement | null = null;
   let countdownEl: HTMLDivElement | null = null;
   let toastEl: HTMLDivElement | null = null;
+  let textBoxEl: HTMLDivElement | null = null;
   let textInputEl: HTMLInputElement | null = null;
+  let textOpenedAtMs = 0;
+  let lastClientX = Math.round(window.innerWidth / 2);
+  let lastClientY = Math.round(window.innerHeight / 2);
   let webcamBubbleEl: HTMLDivElement | null = null;
   let webcamStream: MediaStream | null = null;
   let webcamMounting = false;
@@ -202,7 +206,7 @@ type CursorFxMode = 'ripples' | 'halo' | 'spotlight' | 'off';
   };
 
   const commitFloatingText = (): void => {
-    if (!textInputEl || !pendingTextPoint) return;
+    if (!textInputEl || !textBoxEl || !pendingTextPoint) return;
     const val = textInputEl.value.trim();
     if (val) {
       store.addTextStroke(activeColor, pendingTextPoint.x, pendingTextPoint.y, val, performance.now(), activeThickness);
@@ -210,20 +214,33 @@ type CursorFxMode = 'ripples' | 'halo' | 'spotlight' | 'off';
     }
     pendingTextPoint = null;
     textInputEl.value = '';
-    textInputEl.style.display = 'none';
+    textBoxEl.style.display = 'none';
+  };
+
+  const cancelFloatingText = (): void => {
+    pendingTextPoint = null;
+    if (textInputEl) textInputEl.value = '';
+    if (textBoxEl) textBoxEl.style.display = 'none';
   };
 
   const openFloatingTextAt = (x: number, y: number): void => {
-    if (!textInputEl) return;
+    if (!textInputEl || !textBoxEl) return;
+    if (pendingTextPoint && textInputEl.value.trim()) {
+      commitFloatingText();
+    }
     pendingTextPoint = { x, y };
-    const safeX = Math.max(16, Math.min(window.innerWidth - 230, x));
-    const safeY = Math.max(24, Math.min(window.innerHeight - 96, y));
-    textInputEl.style.left = `${safeX}px`;
-    textInputEl.style.top = `${safeY}px`;
-    textInputEl.style.borderColor = activeColor;
-    textInputEl.style.display = 'block';
+    textOpenedAtMs = performance.now();
+    const safeX = Math.max(16, Math.min(window.innerWidth - 290, x));
+    const safeY = Math.max(28, Math.min(window.innerHeight - 104, y));
+    textBoxEl.style.left = `${safeX}px`;
+    textBoxEl.style.top = `${safeY}px`;
+    textBoxEl.style.borderColor = activeColor;
+    textBoxEl.style.display = 'flex';
     textInputEl.value = '';
-    setTimeout(() => textInputEl?.focus(), 0);
+    textInputEl.focus();
+    requestAnimationFrame(() => {
+      if (pendingTextPoint && textInputEl) textInputEl.focus();
+    });
   };
 
   const updateToolbarUi = (): void => {
@@ -337,9 +354,16 @@ type CursorFxMode = 'ripples' | 'halo' | 'spotlight' | 'off';
 
     if (spotlightEl) {
       spotlightEl.style.display = cursorFx === 'spotlight' && recording ? 'block' : 'none';
+      if (cursorFx === 'spotlight') {
+        spotlightEl.style.background = `radial-gradient(circle 132px at ${lastClientX}px ${lastClientY}px, transparent 0%, rgba(8, 10, 14, 0.58) 100%)`;
+      }
     }
     if (haloEl) {
       haloEl.style.display = cursorFx === 'halo' && recording ? 'block' : 'none';
+      if (cursorFx === 'halo') {
+        haloEl.style.left = `${lastClientX}px`;
+        haloEl.style.top = `${lastClientY}px`;
+      }
     }
   };
 
@@ -537,14 +561,26 @@ type CursorFxMode = 'ripples' | 'halo' | 'spotlight' | 'off';
         box-shadow: 0 0 0 2px rgba(10, 132, 255, 0.2);
         transition: all 0.08s ease;
       }
-      .sc-text-input {
-        position: fixed; display: none; pointer-events: auto; min-width: 210px;
-        padding: 8px 12px; border-radius: 12px; border: 2px solid #ffd60a;
-        background: rgba(18, 20, 26, 0.94); color: #ffffff;
-        font-size: 15px; font-weight: 700; outline: none;
-        box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55);
-        backdrop-filter: blur(18px);
+      .sc-text-box {
+        position: fixed; display: none; align-items: center; gap: 6px; pointer-events: auto;
+        padding: 5px 7px 5px 11px; border-radius: 14px; border: 2px solid #ffd60a;
+        background: rgba(18, 20, 26, 0.96); transform: translateY(-50%);
+        box-shadow: 0 16px 40px rgba(0, 0, 0, 0.58); backdrop-filter: blur(20px);
+        z-index: 20;
       }
+      .sc-text-input {
+        width: 210px; border: none; background: transparent; color: #ffffff;
+        font-size: 14px; font-weight: 700; outline: none; font-family: inherit;
+      }
+      .sc-text-input::placeholder { color: rgba(255, 255, 255, 0.45); font-weight: 500; }
+      .sc-text-act {
+        width: 26px; height: 26px; border-radius: 999px; border: none; cursor: pointer;
+        display: inline-flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 800;
+      }
+      .sc-text-ok { background: #30d158; color: #051b0c; }
+      .sc-text-ok:hover { filter: brightness(1.08); }
+      .sc-text-cancel { background: rgba(255, 255, 255, 0.12); color: #d4d4d8; }
+      .sc-text-cancel:hover { background: rgba(255, 69, 58, 0.25); color: #fff; }
       .sc-countdown {
         position: fixed; inset: 0; display: none; align-items: center; justify-content: center;
         background: rgba(9, 10, 14, 0.36); backdrop-filter: blur(6px); pointer-events: auto;
@@ -678,22 +714,63 @@ type CursorFxMode = 'ripples' | 'halo' | 'spotlight' | 'off';
     canvasCtx = canvasEl.getContext('2d');
     shadow.appendChild(canvasEl);
 
-    textInputEl = document.createElement('input');
-    textInputEl.type = 'text';
-    textInputEl.className = 'sc-text-input';
-    textInputEl.placeholder = 'Type label & press Enter…';
+    textBoxEl = document.createElement('div');
+    textBoxEl.className = 'sc-text-box';
+    textBoxEl.innerHTML = `
+      <input type="text" class="sc-text-input" placeholder="Type label & press Enter…" />
+      <button type="button" class="sc-text-act sc-text-ok" title="Place text (Enter)">✓</button>
+      <button type="button" class="sc-text-act sc-text-cancel" title="Cancel (Esc)">✕</button>
+    `;
+    textInputEl = textBoxEl.querySelector('.sc-text-input') as HTMLInputElement;
+    const textOkBtn = textBoxEl.querySelector('.sc-text-ok') as HTMLButtonElement;
+    const textCancelBtn = textBoxEl.querySelector('.sc-text-cancel') as HTMLButtonElement;
+
+    const swallowHostKey = (e: KeyboardEvent) => {
+      e.stopPropagation();
+    };
     textInputEl.addEventListener('keydown', (e) => {
       e.stopPropagation();
       if (e.key === 'Enter') {
         e.preventDefault();
         commitFloatingText();
       } else if (e.key === 'Escape') {
-        pendingTextPoint = null;
-        textInputEl!.style.display = 'none';
+        e.preventDefault();
+        cancelFloatingText();
       }
     });
-    textInputEl.addEventListener('blur', () => commitFloatingText());
-    shadow.appendChild(textInputEl);
+    textInputEl.addEventListener('keypress', swallowHostKey);
+    textInputEl.addEventListener('keyup', swallowHostKey);
+    textInputEl.addEventListener('blur', () => {
+      if (performance.now() - textOpenedAtMs < 240) {
+        if (pendingTextPoint) {
+          requestAnimationFrame(() => textInputEl?.focus());
+        }
+        return;
+      }
+      if (pendingTextPoint && textInputEl?.value.trim()) {
+        commitFloatingText();
+      }
+    });
+    textBoxEl.addEventListener('pointerdown', (e) => {
+      e.stopPropagation();
+    });
+    textOkBtn.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+    });
+    textOkBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      commitFloatingText();
+    });
+    textCancelBtn.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+    });
+    textCancelBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      cancelFloatingText();
+    });
+    shadow.appendChild(textBoxEl);
 
     countdownEl = document.createElement('div');
     countdownEl.className = 'sc-countdown';
@@ -868,6 +945,7 @@ type CursorFxMode = 'ripples' | 'halo' | 'spotlight' | 'off';
         }
         updateToolbarUi();
       } else if (cmd === 'blur-toggle') {
+        if (pendingTextPoint) commitFloatingText();
         blurMode = !blurMode;
         if (blurMode) {
           activeTool = 'pointer';
@@ -963,6 +1041,8 @@ type CursorFxMode = 'ripples' | 'halo' | 'spotlight' | 'off';
     canvasEl.addEventListener('pointerdown', (e) => {
       if (activeTool === 'pointer' || e.button !== 0) return;
       if (activeTool === 'text') {
+        e.preventDefault();
+        e.stopPropagation();
         openFloatingTextAt(e.clientX, e.clientY);
         return;
       }
@@ -1004,6 +1084,8 @@ type CursorFxMode = 'ripples' | 'halo' | 'spotlight' | 'off';
   };
 
   const onPagePointerMove = (ev: PointerEvent): void => {
+    lastClientX = ev.clientX;
+    lastClientY = ev.clientY;
     resetIdleAutoHide();
 
     if (spotlightEl && cursorFx === 'spotlight') {
@@ -1099,12 +1181,31 @@ type CursorFxMode = 'ripples' | 'halo' | 'spotlight' | 'off';
     }
   };
 
+  const isEventInsideEditable = (ev: KeyboardEvent): boolean => {
+    const path = typeof ev.composedPath === 'function' ? ev.composedPath() : [ev.target];
+    for (const node of path) {
+      if (
+        node instanceof HTMLInputElement ||
+        node instanceof HTMLTextAreaElement ||
+        (node instanceof HTMLElement && node.isContentEditable)
+      ) {
+        return true;
+      }
+    }
+    return false;
+  };
+
   const onKeyDown = (ev: KeyboardEvent): void => {
     if (countdownInterval && ev.key === 'Escape') {
       cancelCountdown();
       return;
     }
     if (!recording) return;
+
+    // Never hijack keystrokes while typing inside our Shadow-DOM Text Callout or any webpage input!
+    if (pendingTextPoint || isEventInsideEditable(ev)) {
+      return;
+    }
 
     if (pushToTalk && ev.key === 'Alt' && !pttHeld) {
       pttHeld = true;
@@ -1113,10 +1214,7 @@ type CursorFxMode = 'ripples' | 'halo' | 'spotlight' | 'off';
       return;
     }
 
-    const inInput =
-      ev.target instanceof HTMLInputElement ||
-      ev.target instanceof HTMLTextAreaElement ||
-      (ev.target instanceof HTMLElement && ev.target.isContentEditable);
+    const inInput = isEventInsideEditable(ev);
 
     if (ev.altKey && ev.shiftKey && ev.code === 'KeyP') {
       ev.preventDefault();
@@ -1286,7 +1384,7 @@ type CursorFxMode = 'ripples' | 'halo' | 'spotlight' | 'off';
     blurMode = false;
     activeTool = 'pointer';
     drawPaletteOpen = false;
-    pendingTextPoint = null;
+    cancelFloatingText();
     if (timerInterval) clearInterval(timerInterval);
     timerInterval = null;
     if (countdownInterval) clearInterval(countdownInterval);

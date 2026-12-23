@@ -145,8 +145,19 @@ function createMainWindow(): void {
     mainWindow.loadFile(path.join(__dirname, '../dist/index.html'));
   }
 
+  mainWindow.on('close', () => {
+    // Cleanly tear down recording overlays, telemetry hooks & tray when user closes ScreenCraft
+    if (!mainWindowParked) {
+      cleanupBeforeExit();
+    }
+  });
+
   mainWindow.on('closed', () => {
     mainWindow = null;
+    // Standard clean exit: closing ScreenCraft's window quits the app & releases mic/camera/tray immediately
+    if (!mainWindowParked) {
+      app.quit();
+    }
   });
 }
 
@@ -825,21 +836,12 @@ app.on('will-quit', () => {
 });
 
 app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin') {
-    app.quit();
-  }
+  cleanupBeforeExit();
+  app.quit();
 });
 
 app.on('before-quit', () => {
-  telemetryRecorder?.stop();
-  if (overlayWindow && !overlayWindow.isDestroyed()) {
-    overlayWindow.destroy();
-    overlayWindow = null;
-  }
-  if (regionWindow && !regionWindow.isDestroyed()) {
-    regionWindow.destroy();
-    regionWindow = null;
-  }
+  cleanupBeforeExit();
   for (const handle of openFileHandles.values()) {
     void handle.close();
   }

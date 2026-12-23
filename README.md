@@ -2,7 +2,7 @@
 
 [![ScreenCraft — 100% Free Auto-Zoom Screen Recorder & Multi-Clip Studio](./docs/demo.gif)](https://toolcraft-labs.github.io/screencraft/)
 
-> **[▶ Try Free in Browser (Zero Install)](https://toolcraft-labs.github.io/screencraft/)** · **[⬇ Download Desktop App (Mac / Win / Linux)](https://github.com/toolcraft-labs/screencraft/releases/latest)** · **[🧩 Chrome / Edge Extension (v0.3.0)](https://github.com/toolcraft-labs/screencraft/releases/download/v0.3.0/ScreenCraft-Chrome-Edge-Extension-v0.3.0.zip)** · **[🎬 Watch Full 1080p60 Demo MP4](https://github.com/toolcraft-labs/screencraft/releases/download/v0.3.0/ScreenCraft-Launch-Demo-1080p60.mp4)**
+> **[▶ Try Free in Browser (Zero Install)](https://toolcraft-labs.github.io/screencraft/)** · **[⬇ Download Desktop App (Mac / Win / Linux)](https://github.com/toolcraft-labs/screencraft/releases/latest)** · **[🧩 Chrome / Edge Extension (v0.3.0)](https://github.com/toolcraft-labs/screencraft/releases/download/v0.3.0/ScreenCraft-Chrome-Edge-Extension-v0.3.0.zip)** · **[🎬 Watch Full 1080p60 Demo MP4](https://github.com/toolcraft-labs/screencraft/releases/download/v0.3.0/ScreenCraft-Launch-Demo-1080p60.mp4)** · **[📋 Changelog](./CHANGELOG.md)**
 
 **100% Free, Open-Source Auto-Zoom Screen Recorder, Live Annotation Suite & Multi-Clip Studio for macOS, Windows, Linux & Chrome/Edge.**
 

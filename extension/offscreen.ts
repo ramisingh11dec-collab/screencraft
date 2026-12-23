@@ -25,16 +25,40 @@ interface OffscreenSession {
 }
 
 let active: OffscreenSession | null = null;
+let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
 
 function cleanupSession(sess: OffscreenSession): void {
+  if (heartbeatTimer) {
+    clearInterval(heartbeatTimer);
+    heartbeatTimer = null;
+  }
   for (const s of sess.streams) {
     s.getTracks().forEach((t) => t.stop());
+  }
+  try {
+    sess.recorder?.stream?.getTracks().forEach((t) => t.stop());
+  } catch {
+    // Ignore
   }
   sess.streams = [];
   sess.micTrack = null;
   sess.audioCtx?.close().catch(() => {});
   sess.audioCtx = null;
 }
+
+// Always release microphone & tab streams immediately if the offscreen document unloads
+window.addEventListener('pagehide', () => {
+  if (active) {
+    cleanupSession(active);
+    active = null;
+  }
+});
+window.addEventListener('beforeunload', () => {
+  if (active) {
+    cleanupSession(active);
+    active = null;
+  }
+});
 
 function stopRecorder(rec: MediaRecorder): Promise<void> {
   if (rec.state === 'inactive') return Promise.resolve();
@@ -187,6 +211,17 @@ async function startTabCapture(msg: {
     }
 
     recorder.start(250);
+    if (heartbeatTimer) clearInterval(heartbeatTimer);
+    heartbeatTimer = setInterval(() => {
+      if (!active) return;
+      try {
+        chrome.runtime.sendMessage({ type: 'SC_OFFSCREEN_HEARTBEAT', tabId: active.tabId }, () => {
+          void chrome.runtime?.lastError;
+        });
+      } catch {
+        // Ignore
+      }
+    }, 10_000);
     return { ok: true, warning };
   } catch (err) {
     for (const s of streams) s.getTracks().forEach((t) => t.stop());
