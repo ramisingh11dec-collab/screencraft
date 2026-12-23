@@ -116,7 +116,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({ onClose }) => {
             <h3 className="text-sm font-bold text-white">Export Video</h3>
             <span className="flex items-center gap-1 rounded-full bg-[#14f195]/15 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#14f195]">
               <Sparkles className="h-2.5 w-2.5" />
-              100% Free · No Watermark
+              Local · No Watermark
             </span>
           </div>
           <button

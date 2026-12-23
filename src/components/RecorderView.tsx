@@ -1803,8 +1803,8 @@ export const RecorderView: React.FC<RecorderViewProps> = ({ onOpenProject }) => 
                   {extCtx.isExtension
                     ? extCtx.canTrackClicks
                       ? 'Chrome Extension · DOM Auto-Zoom Active'
-                      : 'Chrome Extension · 100% Free & Offline'
-                    : '100% Free · Zero Uploads · No Watermark'}
+                      : 'Chrome Extension · Local & Offline'
+                    : 'Local Processing · Zero Uploads · No Watermark'}
                 </span>
                 <p className="text-lg font-bold tracking-tight text-white">
                   {extCtx.isExtension

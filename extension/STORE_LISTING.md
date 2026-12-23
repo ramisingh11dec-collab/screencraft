@@ -9,7 +9,7 @@ Use the exact copy, URLs, and assets below to publish **ScreenCraft** to BOTH st
 ## 1. Upload Package & Visual Assets
 
 - **Extension ZIP (same file for Chrome & Edge):**
-  `release/ScreenCraft-Chrome-Edge-Extension-v0.3.0.zip`
+  `release/ScreenCraft-Chrome-Edge-Extension-v0.3.1.zip`
 - **Screenshots (`1280×800`, upload all 4):**
   - `release/store-assets/screenshot-1-autozoom.png`
   - `release/store-assets/screenshot-4-overlay.png`
@@ -18,47 +18,47 @@ Use the exact copy, URLs, and assets below to publish **ScreenCraft** to BOTH st
 - **Small Promo Tile (`440×280`):**
   - `release/store-assets/promo-tile-440x280.png`
 - **Store Icon (`128×128` for Chrome / `300×300` for Edge):**
-  - `extension/icons/icon-128.png`
+  - `release/store-assets/store-icon-128x128.png` (or `extension/icons/icon-128.png`)
   - `release/store-assets/edge-logo-300x300.png`
 
 ---
 
 ## 2. Store Listing Copy (SEO / ASO Optimized)
 
-**Name (44 chars, ≤ 45 / 75 limit):**
-`ScreenCraft — Free Auto-Zoom Screen Recorder`
+**Name (39 chars, ≤ 45 / 75 limit — Chrome Web Store Red Nickel compliant):**
+`ScreenCraft — Auto-Zoom Screen Recorder`
 
-**Summary / Short Description (125 chars, ≤ 132 limit):**
-`Free auto-zoom screen recorder & editor with live highlight, draw, text, privacy blur, spotlight & local 4K MP4/GIF export.`
+**Summary / Short Description (124 chars, ≤ 132 limit):**
+`Auto-zoom screen recorder & video editor with live highlight, draw, text, privacy blur, spotlight & local 4K MP4/GIF export.`
 
 **Category:**
-`Productivity` (or `Workflow & Planning`)
+`Workflow & Planning` (or `Productivity`)
 
 **Language:**
 `English`
 
-**Detailed Description (copy-paste):**
+**Detailed Description (copy-paste — Chrome Web Store policy compliant):**
 ```text
-Record crisp product demos, tutorials, and bug walkthroughs with 1-click tab recording, live annotations, 1-click privacy blur, and automatic smooth zoom — 100% free, zero watermarks, zero time limits, and 100% offline.
+Record crisp product demos, tutorials, and bug walkthroughs with 1-click tab recording, live highlighting & annotations, 1-click privacy blur, and automatic smooth zoom — no watermarks, no time limits, and fully local processing.
 
-ScreenCraft combines Screenity-grade in-page recording controls with a Screen Studio-style auto-zoom & magnetic multi-clip video editor straight inside Chrome and Edge. Everything runs locally on your machine using hardware-accelerated WebCodecs — zero uploads and zero accounts required.
+ScreenCraft combines an in-page floating recording toolkit with an auto-zoom & magnetic multi-clip video editor straight inside Chrome and Edge. Everything runs locally on your machine using hardware-accelerated WebCodecs — no uploads and no accounts required.
 
 KEY FEATURES
-• 1-Click Zero-Tab-Switch Tab Capture: Start recording directly on your current page with an on-page 3-2-1 countdown and a sleek draggable frosted-glass control dock (Pause, Resume, Restart, Discard, Finish, Mic Mute, Push-to-Talk via Alt, and Auto-Hide).
-• Live In-Page Highlighting, Drawing & Text Callouts: Annotate live webpages while recording using Highlighter, Pen, Auto-Fade Laser Pointer, Arrow, Box, Circle/Oval, Text Callouts, and Eraser in 6 colors & 3 stroke sizes with Undo, Redo & Clear — plus non-destructive canvas annotations & Privacy Blur right inside the post-recording Studio Editor.
-• 1-Click Live Privacy Blur: Hover and click any sensitive element on a webpage (emails, API keys, billing numbers, names) to blur it live while scrolling — automatically restored when recording stops.
-• Live Cursor FX & Interactive Webcam Bubble: Cycle between Click Ripples, Highlight Halo, and Focus Spotlight vignette (both live and in Studio Editor!), plus Camera-Only mode and a draggable Webcam Bubble with Circle/Rounded shape, Mirror flip & Size controls.
+• 1-Click Tab, Screen & Camera Recording: Record your current tab in 1 click with an on-page 3-2-1 countdown and a draggable frosted-glass control dock (Pause, Resume, Restart, Discard, Finish, Mic Mute, Push-to-Talk via Alt, and Auto-Hide), or switch to Screen/Window or Camera-Only mode.
+• Live Highlighting, Drawing & Text Callouts: Annotate live webpages while recording using Highlighter, Pen, Auto-Fade Laser Pointer, Arrow, Box, Circle/Oval, Text Callouts, and Eraser in 6 colors & 3 stroke sizes with Undo, Redo & Clear — plus non-destructive canvas annotations right inside the Studio Editor.
+• 1-Click Live Privacy Blur: Hover and click any sensitive element on a webpage (emails, API keys, billing numbers, names) to blur it live while scrolling — automatically restored when recording stops. Also add permanent blur boxes in the Studio Editor.
+• Live Cursor FX & Interactive Webcam Bubble: Cycle between Click Ripples, Highlight Cursor Halo, and Focus Spotlight vignette (both live and in the Studio Editor), plus a draggable Webcam Bubble with Circle/Rounded shape, Mirror flip & Size controls.
 • Automatic Click Auto-Zoom: Captures your DOM clicks at 60 Hz during recording and automatically generates smooth 2.0× zoom glides — fully editable after recording.
 • Studio Backdrops, Magnetic Multi-Clip Timeline & Slides: Wrap recordings in polished gradients with rounded frames, split clips (S), drag-and-drop reorder, append MP4/WebM clips, and insert framed Title/Chapter slides.
-• Local 4K MP4, WebM & Animated GIF Export: Powered by WebCodecs + Mediabunny — export crisp 60 FPS H.264 MP4, VP9 WebM, or compact Animated GIFs for GitHub PRs, Slack, and Notion with zero watermarks.
+• Local 4K MP4, WebM & Animated GIF Export: Powered by WebCodecs + Mediabunny — export crisp 60 FPS H.264 MP4, VP9 WebM, or compact Animated GIFs for GitHub PRs, Slack, and Notion directly to disk.
 
-100% PRIVATE & OPEN SOURCE (MIT)
+LOCAL PRIVACY & OPEN SOURCE (MIT)
 • No account or login required
 • Zero cloud uploads — video never leaves your device
 • Zero analytics or tracking scripts
-• Full open-source code: https://github.com/toolcraft-labs/screencraft
+• Open-source repository: https://github.com/toolcraft-labs/screencraft
 
-Want OS-wide auto-zoom across desktop apps like VS Code, Figma, and Terminal? Download the free companion Desktop App (macOS, Windows, Linux) directly from GitHub Releases.
+Need OS-wide auto-zoom & live desktop drawing across apps like VS Code, Figma, and Terminal? Download the companion Desktop App (macOS, Windows, Linux) from GitHub Releases.
 ```
 
 ---

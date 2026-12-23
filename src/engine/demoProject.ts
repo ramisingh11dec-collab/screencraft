@@ -185,7 +185,7 @@ export function drawSyntheticAppFrame(
 
   // Metric cards
   const metrics = [
-    { label: 'Local 4K Exports', value: 'Unlimited', delta: '100% Free' },
+    { label: 'Local 4K Exports', value: 'Unlimited', delta: 'WebCodecs Local' },
     { label: 'Export Speed', value: '60 FPS', delta: 'WebCodecs' },
     { label: 'Watermark', value: 'None', delta: 'On-device' },
   ];

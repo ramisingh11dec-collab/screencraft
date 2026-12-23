@@ -3,6 +3,14 @@
 All notable changes to **ScreenCraft** are documented in this file.
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [0.3.1] — 2026-12-23
+
+### Changed
+- **Chrome Web Store Policy Compliance (`Red Nickel`):**
+  - Removed promotional badges and keywords (`100% Free`, `Free`) from `extension/manifest.json` (`ScreenCraft — Auto-Zoom Screen Recorder`), extension popup pill (`Local · MP4 & GIF`), Studio Export Modal (`Local · No Watermark`), demo project card, Recorder view, `extension/STORE_LISTING.md`, and all Chrome Web Store visual assets (`1280×800` screenshots and `440×280` promo tile, exported as 24-bit RGB PNG without alpha).
+
+---
+
 ## [0.3.0] — 2026-12-23
 
 ### Added

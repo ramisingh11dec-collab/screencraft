@@ -917,7 +917,7 @@ async function runSuite() {
       const txt = document.body.innerText;
       const lower = txt.toLowerCase();
       return {
-        isFreeBadge: lower.includes('100% free'),
+        isFreeBadge: lower.includes('no watermark'),
         hasNoPaidCloud: !txt.includes('Cloudflare R2') && !txt.includes('$8/mo') && !txt.includes('$49'),
         includesClipsAndSlides: txt.includes('2 clips') && txt.includes('1 slide'),
       };
