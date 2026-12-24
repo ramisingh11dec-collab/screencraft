@@ -2,7 +2,9 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowUpRight,
   Braces,
+  Camera,
   Circle,
+  Command,
   Crosshair,
   Download,
   EyeOff,
@@ -25,6 +27,7 @@ import {
   ZoomIn,
 } from 'lucide-react';
 import type { AspectRatioId, EditorAnnotation } from '@shared/types';
+import { playLiveClickSound } from '@/engine/audioEngine';
 import { evaluateCameraAtTime } from '@/engine/autoZoom';
 import {
   computeStudioFrameRect,
@@ -37,9 +40,15 @@ import {
   getTotalTimelineDurationMs,
   resolveTimelineAt,
 } from '@/engine/timelineMapper';
+import {
+  exportTranscriptAsSrt,
+  exportTranscriptAsVtt,
+} from '@/engine/transcriptEngine';
 import { useEditorStore } from '@/store/useEditorStore';
+import { CommandPalette, type PaletteCommand } from './CommandPalette';
 import { ExportModal } from './ExportModal';
 import { InspectorPanel } from './InspectorPanel';
+import { ScreenshotStudio } from './ScreenshotStudio';
 import { Timeline } from './Timeline';
 import { WorkflowHeader } from './WorkflowHeader';
 
@@ -77,8 +86,17 @@ export const EditorView: React.FC = () => {
   const setActiveDrawTool = useEditorStore((s) => s.setActiveDrawTool);
   const setActiveDrawColor = useEditorStore((s) => s.setActiveDrawColor);
   const setActiveDrawThickness = useEditorStore((s) => s.setActiveDrawThickness);
+  const removeAllFillerWords = useEditorStore((s) => s.removeAllFillerWords);
+  const shortenAllLongPauses = useEditorStore((s) => s.shortenAllLongPauses);
+  const insertSlideAtPlayhead = useEditorStore((s) => s.insertSlideAtPlayhead);
+  const deleteClip = useEditorStore((s) => s.deleteClip);
+  const deleteZoomBlock = useEditorStore((s) => s.deleteZoomBlock);
+  const transcript = useEditorStore((s) => s.transcript);
 
   const [showExport, setShowExport] = useState(false);
+  const [showPalette, setShowPalette] = useState(false);
+  const [showScreenshot, setShowScreenshot] = useState(false);
+  const [screenshotSeed, setScreenshotSeed] = useState<string | null>(null);
   const [aimMode, setAimMode] = useState(false);
   const [isAimDragging, setIsAimDragging] = useState(false);
   const [textDraft, setTextDraft] = useState<{
@@ -102,6 +120,7 @@ export const EditorView: React.FC = () => {
   const syntheticScratchRef = useRef<HTMLCanvasElement | null>(null);
   const lastActiveClipIdRef = useRef<string | null>(null);
   const loopRestartLockRef = useRef<number>(0);
+  const lastClickSfxSourceMsRef = useRef<number>(-1);
 
   // Unique offscreen <video> URLs across all timeline clips (instant cuts between clips!)
   const uniqueVideoUrls = useMemo(() => {
@@ -263,9 +282,20 @@ export const EditorView: React.FC = () => {
     [pauseAllVideosExcept],
   );
 
-  // Undo / Redo / Spacebar / Split (S) shortcuts with tactile toast feedback
+  // Global Keyboard-First Shortcuts (Cmd+K, Cmd+E, Space, S/C Split, Z Zoom, X Delete, Undo/Redo)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setShowPalette((prev) => !prev);
+        return;
+      }
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'e') {
+        e.preventDefault();
+        setIsPlaying(false);
+        setShowExport(true);
+        return;
+      }
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
       if (e.key === 'Escape') {
         const st = useEditorStore.getState();
@@ -279,7 +309,7 @@ export const EditorView: React.FC = () => {
         const st = useEditorStore.getState();
         st.setIsPlaying(!st.isPlaying);
       } else if (
-        e.key.toLowerCase() === 's' &&
+        (e.key.toLowerCase() === 's' || e.key.toLowerCase() === 'c') &&
         !e.metaKey &&
         !e.ctrlKey &&
         !e.altKey
@@ -288,6 +318,26 @@ export const EditorView: React.FC = () => {
         const ok = splitAtPlayhead();
         if (ok) {
           showToast('Split clip at playhead');
+        }
+      } else if (e.key.toLowerCase() === 'z' && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        e.preventDefault();
+        const st = useEditorStore.getState();
+        const resolved = resolveTimelineAt(st.currentTimeMs, st.clips);
+        const srcMs =
+          resolved?.kind === 'video' && resolved.clip.isPrimaryRecording
+            ? resolved.sourceTimeMs
+            : st.currentTimeMs;
+        addZoomBlockAt(srcMs);
+        showToast('Added 2.0× zoom at playhead');
+      } else if (e.key.toLowerCase() === 'x' && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        const st = useEditorStore.getState();
+        if (st.selectedClipId && st.clips.length > 1) {
+          e.preventDefault();
+          if (deleteClip(st.selectedClipId)) showToast('Ripple-deleted selected clip');
+        } else if (st.selectedBlockId) {
+          e.preventDefault();
+          deleteZoomBlock(st.selectedBlockId);
+          showToast('Removed selected zoom block');
         }
       } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
         e.preventDefault();
@@ -302,7 +352,7 @@ export const EditorView: React.FC = () => {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [showToast, splitAtPlayhead]);
+  }, [addZoomBlockAt, deleteClip, deleteZoomBlock, setIsPlaying, showToast, splitAtPlayhead]);
 
   // Keep preview mute & playbackRate synced to active backing video elements
   useEffect(() => {
@@ -505,6 +555,31 @@ export const EditorView: React.FC = () => {
             ? (webcamElsRef.current.get(frame.clip.webcamUrl) ?? null)
             : null;
 
+          // Trigger tactile live Click SFX when passing a click timestamp during playback
+          if (
+            state.isPlaying &&
+            isPrimary &&
+            state.style.cursor.clickSound &&
+            !state.previewMuted
+          ) {
+            const prevSrc = lastClickSfxSourceMsRef.current;
+            if (prevSrc >= 0 && frame.sourceTimeMs >= prevSrc && frame.sourceTimeMs - prevSrc < 120) {
+              for (const ev of project.telemetry.events) {
+                if (ev.type === 'click' && ev.t > prevSrc && ev.t <= frame.sourceTimeMs) {
+                  playLiveClickSound(state.style.audio?.clickSoundVolume ?? 0.45);
+                  break;
+                }
+              }
+            }
+            lastClickSfxSourceMsRef.current = frame.sourceTimeMs;
+          } else {
+            lastClickSfxSourceMsRef.current = -1;
+          }
+
+          const activeCamSeg = state.cameraLayouts.find(
+            (seg) => outTimeMs >= seg.startOutMs && outTimeMs <= seg.endOutMs,
+          );
+
           renderStudioFrame({
             ctx,
             width: canvasRef.current.width,
@@ -520,8 +595,11 @@ export const EditorView: React.FC = () => {
             webcamSource: wv && wv.readyState >= 2 ? wv : null,
             webcamWidth: wv?.videoWidth ?? 0,
             webcamHeight: wv?.videoHeight ?? 0,
+            cameraLayoutOverride: activeCamSeg?.layout,
             isSyntheticDemo: frame.clip.isSyntheticDemo,
             applyTelemetry: isPrimary,
+            telemetryEvents: isPrimary ? project.telemetry.events : undefined,
+            transcriptWords: isPrimary ? state.transcript : undefined,
             outputTimeMs: outTimeMs,
             annotations: state.annotations,
             draftAnnotation: draftAnnotationRef.current,
@@ -766,6 +844,7 @@ export const EditorView: React.FC = () => {
         telemetry: project.telemetry,
         zoomBlocks,
         clips,
+        transcript,
         style,
       });
       if (saved) showToast('Saved project JSON bundle');
@@ -774,11 +853,12 @@ export const EditorView: React.FC = () => {
         [
           JSON.stringify(
             {
-              schemaVersion: '1.1.0',
+              schemaVersion: '1.2.0',
               projectName,
               telemetry: project.telemetry,
               zoomBlocks,
               clips,
+              transcript,
               style,
             },
             null,
@@ -794,6 +874,180 @@ export const EditorView: React.FC = () => {
       showToast('Downloaded project JSON bundle');
     }
   };
+
+  const paletteCommands: PaletteCommand[] = [
+    {
+      id: 'split',
+      category: 'Timeline',
+      label: 'Split Video Clip at Playhead',
+      shortcut: 'S / C',
+      keywords: 'cut slice trim',
+      run: () => {
+        if (splitAtPlayhead()) showToast('Split clip at playhead');
+      },
+    },
+    {
+      id: 'add-slide',
+      category: 'Timeline',
+      label: 'Insert Framed Studio Slide',
+      keywords: 'title chapter card',
+      run: () => {
+        insertSlideAtPlayhead('title');
+        showToast('Inserted Studio Slide');
+      },
+    },
+    {
+      id: 'add-zoom',
+      category: 'Zoom',
+      label: 'Add 2.0× Zoom at Playhead',
+      shortcut: 'Z',
+      run: () => {
+        const srcMs =
+          resolvedNow?.kind === 'video' && resolvedNow.clip.isPrimaryRecording
+            ? resolvedNow.sourceTimeMs
+            : currentTimeMs;
+        addZoomBlockAt(srcMs);
+        showToast('Added 2.0× zoom');
+      },
+    },
+    {
+      id: 'toggle-loupe',
+      category: 'Zoom',
+      label: 'Toggle Optical Focus Lens',
+      keywords: 'lens loupe magnify zoom',
+      run: () => {
+        updateStyle((d) => {
+          d.zoomMode = d.zoomMode === 'loupe' ? 'camera' : 'loupe';
+        });
+        showToast('Toggled Optical Focus Lens');
+      },
+    },
+    {
+      id: 'toggle-captions',
+      category: 'Script',
+      label: 'Toggle Burn-In Animated Captions',
+      keywords: 'subtitles transcript text',
+      run: () => {
+        updateStyle((d) => {
+          if (d.captions) d.captions.enabled = !d.captions.enabled;
+        });
+        showToast('Toggled Captions');
+      },
+    },
+    {
+      id: 'remove-fillers',
+      category: 'Script',
+      label: 'Trim All Filler Words (um, uh, like)',
+      keywords: 'transcript script clean cut',
+      run: () => {
+        const n = removeAllFillerWords();
+        showToast(n > 0 ? `Trimmed ${n} filler words` : 'No filler words remaining');
+      },
+    },
+    {
+      id: 'shorten-pauses',
+      category: 'Script',
+      label: 'Tighten All Long Pauses',
+      keywords: 'silence gap trim script',
+      run: () => {
+        const n = shortenAllLongPauses();
+        showToast(n > 0 ? `Tightened ${n} pauses` : 'No long pauses remaining');
+      },
+    },
+    {
+      id: 'frame-macbook',
+      category: 'Look',
+      label: 'Frame in MacBook Bezel',
+      keywords: 'device laptop mockup',
+      run: () => {
+        updateStyle((d) => {
+          d.deviceFrame = d.deviceFrame === 'macbook' ? 'none' : 'macbook';
+        });
+        showToast('Toggled MacBook device frame');
+      },
+    },
+    {
+      id: 'toggle-keycaps',
+      category: 'Look',
+      label: 'Toggle On-Screen Keystroke Keycaps',
+      keywords: 'shortcuts keyboard overlay',
+      run: () => {
+        updateStyle((d) => {
+          if (d.keycaps) d.keycaps.enabled = !d.keycaps.enabled;
+        });
+        showToast('Toggled Keystroke Keycaps');
+      },
+    },
+    {
+      id: 'toggle-voice-polish',
+      category: 'Audio',
+      label: 'Toggle Broadcast Voice Polish (-14 LUFS)',
+      keywords: 'noise de-esser loudness mic',
+      run: () => {
+        updateStyle((d) => {
+          if (d.audio) d.audio.voicePolish = !d.audio.voicePolish;
+        });
+        showToast('Toggled Voice Polish');
+      },
+    },
+    {
+      id: 'screenshot-frame',
+      category: 'Capture',
+      label: 'Open Current Frame in Screenshot Markup Studio',
+      keywords: 'png copy annotate capture',
+      run: () => {
+        const url = canvasRef.current?.toDataURL('image/png') ?? null;
+        setScreenshotSeed(url);
+        setShowScreenshot(true);
+      },
+    },
+    {
+      id: 'export-srt',
+      category: 'Export',
+      label: 'Export Cut-Aligned .SRT Subtitles',
+      keywords: 'captions vtt transcript',
+      run: () => {
+        const srt = exportTranscriptAsSrt(transcript, clips);
+        if (!srt.trim()) {
+          showToast('No transcript words to export');
+          return;
+        }
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(new Blob([srt], { type: 'text/plain' }));
+        a.download = 'screencraft-subtitles.srt';
+        a.click();
+        showToast('Exported .SRT subtitles');
+      },
+    },
+    {
+      id: 'export-vtt',
+      category: 'Export',
+      label: 'Export Cut-Aligned .VTT Subtitles',
+      keywords: 'webvtt captions',
+      run: () => {
+        const vtt = exportTranscriptAsVtt(transcript, clips);
+        if (vtt.trim() === 'WEBVTT') {
+          showToast('No transcript words to export');
+          return;
+        }
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(new Blob([vtt], { type: 'text/vtt' }));
+        a.download = 'screencraft-subtitles.vtt';
+        a.click();
+        showToast('Exported .VTT subtitles');
+      },
+    },
+    {
+      id: 'export-video',
+      category: 'Export',
+      label: 'Export Video (MP4 / WebM / GIF)',
+      shortcut: '⌘E',
+      run: () => {
+        setIsPlaying(false);
+        setShowExport(true);
+      },
+    },
+  ];
 
   return (
     <div className="relative flex h-full flex-col bg-[#0b0c10] text-zinc-100">
@@ -897,6 +1151,28 @@ export const EditorView: React.FC = () => {
               className="rounded-full border border-white/10 bg-white/5 p-1.5 text-zinc-300 transition active:scale-90 hover:bg-white/10 hover:text-white"
             >
               <Redo2 className="h-3.5 w-3.5" />
+            </button>
+
+            <button
+              data-testid="open-command-palette-btn"
+              onClick={() => setShowPalette(true)}
+              title="Command Palette (Cmd+K)"
+              className="flex items-center gap-1 rounded-full border border-white/10 bg-white/5 px-2.5 py-1.5 text-[11px] font-semibold text-zinc-300 transition active:scale-95 hover:bg-white/10 hover:text-white"
+            >
+              <Command className="h-3 w-3 text-[#ff8c1a]" />K
+            </button>
+
+            <button
+              data-testid="open-screenshot-studio-btn"
+              onClick={() => {
+                const url = canvasRef.current?.toDataURL('image/png') ?? null;
+                setScreenshotSeed(url);
+                setShowScreenshot(true);
+              }}
+              title="Markup Current Frame as Screenshot (Cmd+C / Cmd+S)"
+              className="rounded-full border border-white/10 bg-white/5 p-1.5 text-zinc-300 transition active:scale-90 hover:bg-white/10 hover:text-white"
+            >
+              <Camera className="h-3.5 w-3.5" />
             </button>
 
             <button
@@ -1260,6 +1536,20 @@ export const EditorView: React.FC = () => {
       <Timeline onNotify={showToast} />
 
       {showExport && <ExportModal onClose={() => setShowExport(false)} />}
+
+      <CommandPalette
+        open={showPalette}
+        commands={paletteCommands}
+        onClose={() => setShowPalette(false)}
+      />
+
+      {showScreenshot && (
+        <ScreenshotStudio
+          initialImageDataUrl={screenshotSeed}
+          onClose={() => setShowScreenshot(false)}
+          onNotify={showToast}
+        />
+      )}
 
       {/* Tactile Toast (bottom-right so it never overlaps canvas or aspect ratio bar) */}
       {toast && (

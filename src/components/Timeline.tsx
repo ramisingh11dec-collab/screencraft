@@ -152,6 +152,65 @@ export const Timeline: React.FC<TimelineProps> = ({ onNotify }) => {
   const [showAddClipMenu, setShowAddClipMenu] = useState(false);
   const [savedProjects, setSavedProjects] = useState<ProjectSummary[]>([]);
   const [loadingSaved, setLoadingSaved] = useState(false);
+  const [clipThumbs, setClipThumbs] = useState<Record<string, string[]>>({});
+
+  // Extract subtle visual filmstrip thumbnails for video clips cleanly in background
+  useEffect(() => {
+    let cancelled = false;
+    const videoClips = clips.filter(
+      (c): c is VideoClip => c.kind === 'video' && !c.isSyntheticDemo && Boolean(c.videoUrl),
+    );
+    const urls = Array.from(new Set(videoClips.map((c) => c.videoUrl)));
+
+    for (const url of urls) {
+      if (clipThumbs[url]) continue;
+      void (async () => {
+        try {
+          const v = document.createElement('video');
+          v.src = url;
+          v.muted = true;
+          v.playsInline = true;
+          v.preload = 'auto';
+          await new Promise<void>((res, rej) => {
+            v.onloadeddata = () => res();
+            v.onerror = () => rej(new Error('thumb-load'));
+            setTimeout(() => res(), 2500);
+          });
+          if (cancelled || v.videoWidth <= 0) return;
+          const dur = Number.isFinite(v.duration) && v.duration > 0 ? v.duration : 4;
+          const c = document.createElement('canvas');
+          c.width = 96;
+          c.height = 54;
+          const ctx = c.getContext('2d');
+          if (!ctx) return;
+          const frames: string[] = [];
+          for (const frac of [0.1, 0.35, 0.6, 0.85]) {
+            if (cancelled) return;
+            await new Promise<void>((res) => {
+              const done = () => res();
+              v.addEventListener('seeked', done, { once: true });
+              try {
+                v.currentTime = Math.max(0, Math.min(dur - 0.05, dur * frac));
+              } catch {
+                res();
+              }
+              setTimeout(done, 180);
+            });
+            ctx.drawImage(v, 0, 0, c.width, c.height);
+            frames.push(c.toDataURL('image/jpeg', 0.55));
+          }
+          if (!cancelled && frames.length > 0) {
+            setClipThumbs((prev) => ({ ...prev, [url]: frames }));
+          }
+        } catch {
+          // Non-fatal thumbnail extraction error
+        }
+      })();
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, [clips, clipThumbs]);
 
   const rawDurationMs = Math.max(1000, project?.telemetry.durationMs ?? 10000);
   const clipRanges = useMemo(() => getClipRanges(clips), [clips]);
@@ -702,6 +761,20 @@ export const Timeline: React.FC<TimelineProps> = ({ onNotify }) => {
                   title={`Trim in (${formatTimeShort(video.sourceStartMs)})`}
                   className="absolute inset-y-0 left-0 z-10 w-2 cursor-ew-resize bg-sky-300/35 opacity-60 transition group-hover:opacity-100 hover:bg-sky-200"
                 />
+
+                {/* Subtle Filmstrip Thumbnails inside VideoClip */}
+                {clipThumbs[video.videoUrl]?.length ? (
+                  <div className="pointer-events-none absolute inset-0 flex overflow-hidden opacity-28">
+                    {clipThumbs[video.videoUrl].map((src, tIdx) => (
+                      <img
+                        key={tIdx}
+                        src={src}
+                        alt=""
+                        className="h-full flex-1 object-cover"
+                      />
+                    ))}
+                  </div>
+                ) : null}
 
                 {/* Click markers mapped cleanly inside primary recording clips */}
                 {video.isPrimaryRecording &&

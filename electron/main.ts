@@ -1,6 +1,7 @@
 import {
   app,
   BrowserWindow,
+  clipboard,
   desktopCapturer,
   dialog,
   globalShortcut,
@@ -729,18 +730,71 @@ function registerIpcHandlers(): void {
     if (res.canceled || !res.filePath) return null;
 
     const bundle = {
-      schemaVersion: '1.0.0',
+      schemaVersion: '1.2.0',
       generator: 'ScreenCraft',
       exportedAt: new Date().toISOString(),
       projectName: payload.projectName,
       telemetry: payload.telemetry,
       zoomBlocks: payload.zoomBlocks,
       clips: payload.clips ?? [],
+      transcript: payload.transcript ?? [],
       style: payload.style,
     };
     fs.writeFileSync(res.filePath, JSON.stringify(bundle, null, 2), 'utf-8');
     return res.filePath;
   });
+
+  ipcMain.handle('screenshot:capture', async (_event, displayId?: string) => {
+    try {
+      const target =
+        (displayId
+          ? screen.getAllDisplays().find((d) => String(d.id) === String(displayId))
+          : undefined) ?? screen.getPrimaryDisplay();
+      const thumbW = Math.round(target.bounds.width * Math.min(2, target.scaleFactor || 1));
+      const thumbH = Math.round(target.bounds.height * Math.min(2, target.scaleFactor || 1));
+      const sources = await desktopCapturer.getSources({
+        types: ['screen'],
+        thumbnailSize: { width: thumbW, height: thumbH },
+      });
+      const matched =
+        sources.find((s) => String(s.display_id) === String(target.id)) ?? sources[0];
+      if (!matched || matched.thumbnail.isEmpty()) return null;
+      const size = matched.thumbnail.getSize();
+      return {
+        dataUrl: matched.thumbnail.toDataURL(),
+        width: size.width,
+        height: size.height,
+      };
+    } catch {
+      return null;
+    }
+  });
+
+  ipcMain.handle('screenshot:copy-clipboard', (_event, pngDataUrl: string) => {
+    try {
+      const img = nativeImage.createFromDataURL(pngDataUrl);
+      if (img.isEmpty()) return false;
+      clipboard.writeImage(img);
+      return true;
+    } catch {
+      return false;
+    }
+  });
+
+  ipcMain.handle(
+    'screenshot:save-png',
+    async (_event, defaultFilename: string, pngDataUrl: string) => {
+      const res = await dialog.showSaveDialog({
+        title: 'Save Styled Screenshot',
+        defaultPath: path.join(app.getPath('desktop'), defaultFilename),
+        filters: [{ name: 'PNG Image', extensions: ['png'] }],
+      });
+      if (res.canceled || !res.filePath) return null;
+      const img = nativeImage.createFromDataURL(pngDataUrl);
+      fs.writeFileSync(res.filePath, img.toPNG());
+      return res.filePath;
+    },
+  );
 
   ipcMain.handle('system:reveal-in-folder', (_event, filePath: string) => {
     shell.showItemInFolder(filePath);
@@ -779,6 +833,14 @@ function createSystemTray(): void {
         accelerator: 'CommandOrControl+Shift+2',
         click: () => focusOrCreateMainWindow(),
       },
+      {
+        label: 'Capture Screenshot & Markup',
+        accelerator: 'CommandOrControl+Shift+6',
+        click: () => {
+          focusOrCreateMainWindow();
+          mainWindow?.webContents.send('global:action', 'screenshot');
+        },
+      },
       { type: 'separator' },
       {
         label: 'Quit ScreenCraft',
@@ -812,6 +874,10 @@ if (!hasSingleInstanceLock) {
     try {
       globalShortcut.register('CommandOrControl+Shift+2', () => {
         focusOrCreateMainWindow();
+      });
+      globalShortcut.register('CommandOrControl+Shift+6', () => {
+        focusOrCreateMainWindow();
+        mainWindow?.webContents.send('global:action', 'screenshot');
       });
     } catch {
       // Shortcut already claimed by another app

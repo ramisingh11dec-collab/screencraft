@@ -237,6 +237,7 @@ export const OverlayWindowApp: React.FC = () => {
   });
 
   const [drawMode, setDrawMode] = useState(false);
+  const [presentBackdrop, setPresentBackdrop] = useState<'live' | 'board'>('live');
   const [tool, setTool] = useState<AnnotationTool>('highlighter');
   const [color, setColor] = useState<string>('#ffd60a');
   const [thickness, setThickness] = useState<StrokeThickness>('md');
@@ -245,7 +246,9 @@ export const OverlayWindowApp: React.FC = () => {
   const [textDraft, setTextDraft] = useState<{ x: number; y: number; value: string; openedAt: number } | null>(null);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const storeRef = useRef(new AnnotationStore());
+  const liveStoreRef = useRef(new AnnotationStore());
+  const boardStoreRef = useRef(new AnnotationStore());
+  const storeRef = presentBackdrop === 'board' ? boardStoreRef : liveStoreRef;
   const isDrawingRef = useRef(false);
   const isErasingRef = useRef(false);
   const rafRef = useRef(0);
@@ -256,9 +259,10 @@ export const OverlayWindowApp: React.FC = () => {
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
     const now = performance.now();
-    storeRef.current.pruneExpired(now);
-    renderAnnotationsToCanvas(ctx, window.innerWidth, window.innerHeight, storeRef.current.getAllStrokes(), now);
-    if (storeRef.current.hasEphemeral() || isDrawingRef.current) {
+    const activeStore = presentBackdrop === 'board' ? boardStoreRef.current : liveStoreRef.current;
+    activeStore.pruneExpired(now);
+    renderAnnotationsToCanvas(ctx, window.innerWidth, window.innerHeight, activeStore.getAllStrokes(), now);
+    if (activeStore.hasEphemeral() || isDrawingRef.current) {
       if (!rafRef.current) {
         rafRef.current = requestAnimationFrame(() => {
           rafRef.current = 0;
@@ -266,10 +270,11 @@ export const OverlayWindowApp: React.FC = () => {
         });
       }
     }
-  }, []);
+  }, [presentBackdrop]);
 
   const exitDrawMode = useCallback(() => {
     setDrawMode(false);
+    setPresentBackdrop('live');
     setSpotlightOn(false);
     setTextDraft(null);
     void window.electronAPI?.setOverlayDrawMode?.(false);
@@ -317,8 +322,13 @@ export const OverlayWindowApp: React.FC = () => {
     resize();
     window.addEventListener('resize', resize);
     const onKey = (e: KeyboardEvent) => {
+      if (e.target instanceof HTMLInputElement) return;
       if (e.key === 'Escape') {
         exitDrawMode();
+      } else if (e.key === '1') {
+        setPresentBackdrop('live');
+      } else if (e.key === '2') {
+        setPresentBackdrop('board');
       } else if ((e.metaKey || e.ctrlKey) && e.code === 'KeyZ') {
         e.preventDefault();
         if (e.shiftKey) storeRef.current.redo();
@@ -360,7 +370,9 @@ export const OverlayWindowApp: React.FC = () => {
 
   return (
     <div
-      className="fixed inset-0 bg-transparent"
+      className={`fixed inset-0 transition-colors duration-200 ${
+        presentBackdrop === 'board' ? 'bg-[#0f131d]' : 'bg-transparent'
+      }`}
       onPointerMove={(e) => setSpotPos({ x: e.clientX, y: e.clientY })}
     >
       {spotlightOn && (
@@ -465,6 +477,28 @@ export const OverlayWindowApp: React.FC = () => {
       {/* Bottom Floating Draw Palette + Recording Pill */}
       <div className="pointer-events-none fixed inset-x-0 bottom-5 z-20 flex flex-col items-center gap-2 px-4">
         <div className="pointer-events-auto flex flex-wrap items-center gap-1 rounded-2xl border border-white/15 bg-[#111319]/92 px-2.5 py-1.5 shadow-2xl backdrop-blur-2xl">
+          {/* Present Mode Backdrop Switcher (1: Live Screen, 2: Blank Whiteboard) */}
+          <div className="flex items-center gap-0.5 rounded-full bg-white/6 p-0.5">
+            <button
+              onClick={() => setPresentBackdrop('live')}
+              title="Draw on Live Screen (1)"
+              className={`rounded-full px-2 py-0.5 text-[10px] font-bold transition ${
+                presentBackdrop === 'live' ? 'bg-white text-zinc-950' : 'text-zinc-300'
+              }`}
+            >
+              Live (1)
+            </button>
+            <button
+              onClick={() => setPresentBackdrop('board')}
+              title="Blank Presentation Whiteboard (2)"
+              className={`rounded-full px-2 py-0.5 text-[10px] font-bold transition ${
+                presentBackdrop === 'board' ? 'bg-[#14f195] text-zinc-950' : 'text-zinc-300'
+              }`}
+            >
+              Board (2)
+            </button>
+          </div>
+          <div className="mx-1 h-4 w-px bg-white/12" />
           {(
             [
               { id: 'highlighter', label: 'Highlight' },

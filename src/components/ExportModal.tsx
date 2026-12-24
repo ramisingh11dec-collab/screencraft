@@ -9,6 +9,7 @@ import {
   Zap,
 } from 'lucide-react';
 import type { ExportConfig, ExportProgress } from '@shared/types';
+import { computeTargetSizeSettings } from '@/engine/audioEngine';
 import { exportProjectOffline } from '@/engine/exporter';
 import { getOutputDimensions } from '@/engine/presets';
 import { getTotalTimelineDurationMs } from '@/engine/timelineMapper';
@@ -25,12 +26,16 @@ export const ExportModal: React.FC<ExportModalProps> = ({ onClose }) => {
   const style = useEditorStore((s) => s.style);
   const zoomBlocks = useEditorStore((s) => s.zoomBlocks);
   const annotations = useEditorStore((s) => s.annotations);
+  const transcript = useEditorStore((s) => s.transcript);
+  const voiceovers = useEditorStore((s) => s.voiceovers);
+  const cameraLayouts = useEditorStore((s) => s.cameraLayouts);
 
   const [config, setConfig] = useState<ExportConfig>({
     resolution: '1080p',
     fps: 60,
     bitrateMbps: 14,
     format: 'mp4',
+    targetSizeMb: null,
   });
 
   const [progress, setProgress] = useState<ExportProgress | null>(null);
@@ -41,11 +46,17 @@ export const ExportModal: React.FC<ExportModalProps> = ({ onClose }) => {
   if (!project) return null;
 
   const isGif = config.format === 'gif';
-  const effectiveResolution = isGif && (config.resolution === '4k' || config.resolution === '1080p')
-    ? '720p'
+  const totalOutMs = Math.max(250, getTotalTimelineDurationMs(clips));
+  const sizing = computeTargetSizeSettings(config, totalOutMs);
+  const effectiveResolution = isGif
+    ? config.targetSizeMb
+      ? sizing.gifResolution
+      : config.resolution === '4k' || config.resolution === '1080p'
+        ? '720p'
+        : config.resolution
     : config.resolution;
   const dims = getOutputDimensions(style.aspectRatio, effectiveResolution);
-  const totalSec = (getTotalTimelineDurationMs(clips) / 1000).toFixed(1);
+  const totalSec = (totalOutMs / 1000).toFixed(1);
   const videoCount = clips.filter((c) => c.kind === 'video').length;
   const slideCount = clips.filter((c) => c.kind === 'slide').length;
 
@@ -81,6 +92,9 @@ export const ExportModal: React.FC<ExportModalProps> = ({ onClose }) => {
         style,
         zoomBlocks,
         annotations,
+        transcriptWords: transcript,
+        voiceovers,
+        cameraLayouts,
         config,
         onProgress: setProgress,
         signal: controller.signal,
@@ -211,12 +225,45 @@ export const ExportModal: React.FC<ExportModalProps> = ({ onClose }) => {
             </div>
           </div>
 
+          {/* Target File Size Limiter (Fit under 10 MB for GitHub/Discord or 20 MB for Slack) */}
+          <div>
+            <div className="mb-1.5 flex items-center justify-between">
+              <label className="text-xs font-medium text-zinc-300">File Size Target</label>
+              <span className="font-mono text-[10px] text-[#14f195]">
+                Est. ~{sizing.estimatedMb} MB
+              </span>
+            </div>
+            <div className="grid grid-cols-3 gap-2">
+              {(
+                [
+                  { mb: null, label: 'Auto Quality' },
+                  { mb: 10, label: '< 10 MB (GitHub)' },
+                  { mb: 20, label: '< 20 MB (Slack)' },
+                ] as Array<{ mb: number | null; label: string }>
+              ).map((opt) => (
+                <button
+                  key={String(opt.mb)}
+                  data-target-size={String(opt.mb ?? 'auto')}
+                  disabled={isExporting}
+                  onClick={() => setConfig((c) => ({ ...c, targetSizeMb: opt.mb }))}
+                  className={`rounded-xl border py-1.5 text-[11px] font-semibold transition active:scale-95 ${
+                    (config.targetSizeMb ?? null) === opt.mb
+                      ? 'border-[#14f195] bg-[#14f195]/18 text-white'
+                      : 'border-white/8 bg-black/40 text-zinc-400 hover:text-zinc-200'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
           <div className="rounded-2xl border border-white/8 bg-black/35 px-3.5 py-2.5 text-xs text-zinc-400">
             <span className="font-mono text-zinc-100">
               {dims.width}×{dims.height}
             </span>{' '}
-            · {totalSec}s · {config.fps} FPS
-            {!isGif && <> · {config.bitrateMbps} Mbps</>}
+            · {totalSec}s · {isGif && config.targetSizeMb ? sizing.gifFps : config.fps} FPS
+            {!isGif && <> · {sizing.bitrateMbps} Mbps</>}
             <span className="text-sky-300">
               {' '}
               · {videoCount} {videoCount === 1 ? 'clip' : 'clips'}

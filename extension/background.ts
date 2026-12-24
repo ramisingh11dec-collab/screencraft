@@ -427,6 +427,31 @@ chrome.runtime.onMessage.addListener((msg: any, sender: any, sendResponse: (res?
     return false;
   }
 
+  if (msg.type === 'SC_CAPTURE_SCREENSHOT') {
+    void (async () => {
+      try {
+        const dataUrl: string = await new Promise((resolve, reject) => {
+          chrome.tabs.captureVisibleTab(undefined, { format: 'png' }, (img: string) => {
+            if (chrome.runtime.lastError || !img) {
+              reject(new Error(chrome.runtime.lastError?.message || 'Capture failed'));
+              return;
+            }
+            resolve(img);
+          });
+        });
+        await chrome.storage.local.set({ sc_pending_screenshot: dataUrl });
+        const studioUrl = chrome.runtime.getURL('index.html?mode=screenshot&source=extension');
+        await chrome.tabs.create({ url: studioUrl, active: true });
+        sendResponse({ ok: true });
+      } catch {
+        const studioUrl = chrome.runtime.getURL('index.html?mode=screenshot');
+        await chrome.tabs.create({ url: studioUrl, active: true });
+        sendResponse({ ok: false });
+      }
+    })();
+    return true;
+  }
+
   return false;
 });
 

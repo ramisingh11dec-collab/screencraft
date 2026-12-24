@@ -1,7 +1,7 @@
 {
   "name": "screencraft",
-  "version": "0.3.1",
-  "description": "100% Free Hybrid Electron + WebCodecs auto-zoom screen recorder and multi-clip studio editor",
+  "version": "0.4.0",
+  "description": "Free Hybrid Electron + WebCodecs auto-zoom screen recorder, doc-style transcript editor & multi-clip studio",
   "author": "ScreenCraft Contributors",
   "license": "MIT",
   "main": "dist-electron/main.cjs",
@@ -12,6 +12,8 @@
     "build:web": "vite build",
     "build:extension": "npm run build:web && node scripts/build-extension.mjs",
     "build": "npm run build:electron && npm run build:web",
+    "mcp": "node mcp/screencraft-mcp.mjs",
+    "cli": "node mcp/cli.mjs",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:e2e": "npm run build && electron scripts/e2e-suite.cjs",

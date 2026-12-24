@@ -3,6 +3,29 @@
 All notable changes to **ScreenCraft** are documented in this file.
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [0.4.0] — 2026-12-24
+
+### Added
+- **Script Cut Editor & On-Device Captions (`Script` Tab):**
+  - Text-driven video cutting — click any word to seek, Shift+Click ranges & press `Delete` to slice video clips cleanly through a single shared source-time map (`syncPrimaryClipsWithDeletedIntervals`), double-click any word to fix spelling, and restore cuts losslessly at any time.
+  - 1-click **Trim Fillers** (`um`, `uh`, `like`, etc.) and **Tighten Long Pauses** (`>650ms`) via local Web Audio PCM speech/silence detection (zero cloud uploads), plus cut-aligned **`.SRT` / `.VTT`** export & import and customizable burned-in **Word Highlight / Line Fade** captions (`Pill`, `Bold`, `Minimal`).
+- **Optical Focus Lens, Device Bezels, 29 Wallpapers & Keystroke Keycaps:**
+  - Floating circular **Optical Focus Lens** (`Camera | Lens | Hybrid`) with adjustable diameter so magnified text stays sharp without screen motion dizziness.
+  - Vector **Device Frames** (`MacBook`, `Browser`, `iPhone`, `iPad`), 29 curated GPU-crisp wallpapers across 6 collections (`Solar`, `Aurora`, `Midnight`, `Neon`, `Pastel`, `Studio`), custom wallpaper image upload with Gaussian blur, and portable `.screencraft-preset.json` look save/load.
+  - **On-Screen Keystroke Keycaps** (`⌘K`, `⌘S`, `Ctrl+C`, etc.) captured across Desktop & Extension while strictly excluding password/auth inputs.
+  - **Smart Narrow-Format Cursor Auto-Pan** for `9:16`, `1:1`, and `4:5` portrait/square exports, plus **Click Liquid Swell**, **Cursor Motion Blur**, and synthesized **Tactile Click Sound FX**.
+- **Voice Mastering, Punch-In Voiceover, Looping Background Music & Camera Layouts (`Media` Tab):**
+  - Local Web Audio mastering chain (85 Hz HPF, soft noise gate, 6.5 kHz sibilance de-esser, broadcast compressor + `-14 LUFS` loudness normalizer & brickwall limiter), per-clip `0%–200%` audio gain, `0.25×–8×` clip speed, punch-in voiceover recording with auto-ducking, seamless looping background music, and **Webcam Layouts** (`PiP`, `Split-Screen`, `Fullscreen`, `Hidden`, timeline keyframes & edge portrait blur).
+- **1-Click Screenshot & Markup Studio, `⌘K` Command Palette, Filmstrip Thumbnails & Target File-Size Export:**
+  - Capture or paste (`⌘V`) screenshots across Desktop (`⌘⇧6`), Web Studio, and Chrome/Edge Extension → annotate with Arrow/Box/Circle/Highlight/Pen/Text/Blur + Studio wallpapers → **`⌘C` Copy PNG** or **`⌘S` Save PNG**.
+  - Global **`⌘K` Command Palette**, keyboard-first shortcuts (`C`/`S` split, `Z` zoom, `X` ripple-delete, `⌘E` export), timeline clip filmstrip thumbnails, and **`< 10 MB (GitHub)` / `< 20 MB (Slack)`** target file-size auto-budgeting for MP4/WebM/GIF.
+- **Dual-Backdrop Desktop Stage, Speaker Notes & Crash-Safe Recording Recovery:**
+  - Switch Desktop HUD between **`Live (1)`** and **`Board (2)`** blank presentation board (independent undo stacks), toggle **Speaker Notes** hidden from desktop capture, and recover interrupted recordings automatically via IndexedDB chunk persistence + low-storage warning.
+- **AI Agent MCP Server & CLI (`mcp/screencraft-mcp.mjs`, `mcp/cli.mjs`):**
+  - Stdio JSON-RPC 2.0 MCP server & CLI exposing `list_projects`, `inspect_bundle`, `auto_zoom_bundle`, `edit_transcript_cuts`, `export_subtitles`, and `apply_studio_look`.
+
+---
+
 ## [0.3.1] — 2026-12-23
 
 ### Changed

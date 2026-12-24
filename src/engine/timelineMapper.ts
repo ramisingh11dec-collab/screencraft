@@ -33,7 +33,7 @@ export function getClipOutputDurationMs(clip: TimelineClip): number {
     return Math.max(300, Math.round(clip.durationMs));
   }
   const span = Math.max(100, clip.sourceEndMs - clip.sourceStartMs);
-  const speed = Math.max(0.25, Math.min(4, clip.speed || 1));
+  const speed = Math.max(0.25, Math.min(8, clip.speed || 1));
   return Math.max(100, Math.round(span / speed));
 }
 
@@ -89,7 +89,7 @@ export function resolveTimelineAt(
           progress: r.durationOutMs > 0 ? localOutMs / r.durationOutMs : 1,
         };
       }
-      const speed = Math.max(0.25, Math.min(4, r.clip.speed || 1));
+      const speed = Math.max(0.25, Math.min(8, r.clip.speed || 1));
       const sourceTimeMs = Math.min(
         r.clip.sourceEndMs,
         r.clip.sourceStartMs + localOutMs * speed,
@@ -121,7 +121,7 @@ export function mapPrimarySourceToOutputMs(
   for (const r of ranges) {
     if (r.clip.kind !== 'video' || !r.clip.isPrimaryRecording) continue;
     if (sourceMs >= r.clip.sourceStartMs && sourceMs <= r.clip.sourceEndMs) {
-      const speed = Math.max(0.25, Math.min(4, r.clip.speed || 1));
+      const speed = Math.max(0.25, Math.min(8, r.clip.speed || 1));
       return Math.round(r.startOutMs + (sourceMs - r.clip.sourceStartMs) / speed);
     }
   }
@@ -145,7 +145,7 @@ export function mapPrimaryIntervalToOutputRanges(
     const overlapStart = Math.max(srcStartMs, r.clip.sourceStartMs);
     const overlapEnd = Math.min(srcEndMs, r.clip.sourceEndMs);
     if (overlapEnd > overlapStart) {
-      const speed = Math.max(0.25, Math.min(4, r.clip.speed || 1));
+      const speed = Math.max(0.25, Math.min(8, r.clip.speed || 1));
       segments.push({
         clipId: r.clip.id,
         startOutMs: Math.round(r.startOutMs + (overlapStart - r.clip.sourceStartMs) / speed),
@@ -216,4 +216,145 @@ export function reorderTimelineClips(
   const [moved] = next.splice(fromIndex, 1);
   next.splice(toIndex, 0, moved);
   return next;
+}
+
+export interface SourceCutInterval {
+  startMs: number;
+  endMs: number;
+}
+
+/**
+ * Merges overlapping or nearly-touching source-time intervals into clean sorted disjoint cuts.
+ */
+export function mergeSourceIntervals(
+  intervals: SourceCutInterval[],
+  mergeGapMs = 40,
+): SourceCutInterval[] {
+  const valid = intervals
+    .map((iv) => ({
+      startMs: Math.max(0, Math.round(iv.startMs)),
+      endMs: Math.max(0, Math.round(iv.endMs)),
+    }))
+    .filter((iv) => iv.endMs - iv.startMs >= 30)
+    .sort((a, b) => a.startMs - b.startMs);
+
+  if (valid.length === 0) return [];
+  const merged: SourceCutInterval[] = [valid[0]];
+  for (let i = 1; i < valid.length; i++) {
+    const prev = merged[merged.length - 1];
+    const curr = valid[i];
+    if (curr.startMs <= prev.endMs + mergeGapMs) {
+      prev.endMs = Math.max(prev.endMs, curr.endMs);
+    } else {
+      merged.push({ ...curr });
+    }
+  }
+  return merged;
+}
+
+/**
+ * Doc-Style Video Editing Core (Single Shared Time Map Invariant):
+ * Subtracts a list of source-time cut intervals (deleted words, filler words, or long pauses)
+ * from all primary recording VideoClips while preserving slides, appended clips, and clip order.
+ * Every zoom, caption word, and keycap stays in source time and remains frame-locked!
+ */
+export function cutSourceIntervalsFromClips(
+  clips: TimelineClip[],
+  cutIntervals: SourceCutInterval[],
+  idPrefix = 'doccut',
+): TimelineClip[] {
+  const cuts = mergeSourceIntervals(cutIntervals);
+  if (cuts.length === 0) return clips;
+
+  const result: TimelineClip[] = [];
+  let pieceSeq = 1;
+
+  for (const clip of clips) {
+    if (clip.kind !== 'video' || !clip.isPrimaryRecording) {
+      result.push(clip);
+      continue;
+    }
+
+    let cursor = clip.sourceStartMs;
+    const clipEnd = clip.sourceEndMs;
+    const pieces: Array<{ start: number; end: number }> = [];
+
+    for (const cut of cuts) {
+      if (cut.endMs <= cursor) continue;
+      if (cut.startMs >= clipEnd) break;
+      if (cut.startMs > cursor) {
+        pieces.push({ start: cursor, end: Math.min(clipEnd, cut.startMs) });
+      }
+      cursor = Math.max(cursor, Math.min(clipEnd, cut.endMs));
+    }
+
+    if (cursor < clipEnd) {
+      pieces.push({ start: cursor, end: clipEnd });
+    }
+
+    // Filter out tiny slivers (<120ms) that cause decoder jitter
+    const cleanPieces = pieces.filter((p) => p.end - p.start >= 120);
+    if (cleanPieces.length === 0) {
+      continue;
+    }
+
+    cleanPieces.forEach((p, idx) => {
+      result.push({
+        ...clip,
+        id: idx === 0 && cleanPieces.length === 1 ? clip.id : `${clip.id}_${idPrefix}_${pieceSeq++}`,
+        sourceStartMs: p.start,
+        sourceEndMs: p.end,
+      });
+    });
+  }
+
+  // Never empty out the entire timeline
+  return result.length > 0 ? result : clips;
+}
+
+/**
+ * Rebuilds the primary recording segments cleanly from a canonical list of currently deleted
+ * source intervals — so toggling ANY transcript word deleted/restored is 100% lossless!
+ */
+export function syncPrimaryClipsWithDeletedIntervals(
+  clips: TimelineClip[],
+  primaryTemplate: VideoClip,
+  deletedIntervals: SourceCutInterval[],
+): TimelineClip[] {
+  const firstPrimaryIdx = clips.findIndex((c) => c.kind === 'video' && c.isPrimaryRecording);
+  const nonPrimary = clips.filter((c) => !(c.kind === 'video' && c.isPrimaryRecording));
+
+  const freshPrimary: VideoClip = {
+    ...primaryTemplate,
+    id: 'clip_primary',
+    sourceStartMs: 0,
+    sourceEndMs: primaryTemplate.sourceDurationMs,
+  };
+
+  const rebuiltPrimary = cutSourceIntervalsFromClips([freshPrimary], deletedIntervals, 'seg');
+  const insertAt = firstPrimaryIdx >= 0 ? Math.min(firstPrimaryIdx, nonPrimary.length) : 0;
+  const merged = [...nonPrimary];
+  merged.splice(insertAt, 0, ...rebuiltPrimary);
+  return merged.length > 0 ? merged : [freshPrimary];
+}
+
+/**
+ * Duplicate a clip right after itself on the magnetic timeline.
+ */
+export function duplicateTimelineClip(
+  clips: TimelineClip[],
+  clipId: string,
+  idSuffix = String(Date.now()),
+): { clips: TimelineClip[]; duplicatedId: string } | null {
+  const idx = clips.findIndex((c) => c.id === clipId);
+  if (idx < 0) return null;
+  const orig = clips[idx];
+  const duplicatedId = `${orig.kind}_dup_${idSuffix}`;
+  const clone: TimelineClip =
+    orig.kind === 'slide'
+      ? { ...orig, id: duplicatedId }
+      : { ...orig, id: duplicatedId, label: `${orig.label} (Copy)` };
+  const next = [...clips];
+  next.splice(idx + 1, 0, clone);
+  return { clips: next, duplicatedId };
 }

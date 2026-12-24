@@ -1,4 +1,5 @@
 import { applyPalette, GIFEncoder, quantize } from 'gifenc';
+import { computeTargetSizeSettings } from './audioEngine';
 import type { OfflineExportParams } from './exporter';
 import { renderSlideFrame, renderStudioFrame } from './compositor';
 import { getOutputDimensions } from './presets';
@@ -63,10 +64,16 @@ export async function exportProjectToGif(
 ): Promise<{ outputPath?: string; blobUrl?: string; filename: string }> {
   const { project, clips, style, zoomBlocks, config, onProgress, signal } = params;
 
-  const targetRes = config.resolution === '4k' || config.resolution === '1080p' ? '720p' : config.resolution;
-  const { width, height } = getOutputDimensions(style.aspectRatio, targetRes);
-  const fps = Math.min(15, config.fps);
   const totalOutputMs = Math.max(250, getTotalTimelineDurationMs(clips));
+  const sizing = computeTargetSizeSettings(config, totalOutputMs);
+  const targetRes = config.targetSizeMb
+    ? sizing.gifResolution
+    : config.resolution === '4k' || config.resolution === '1080p'
+      ? '720p'
+      : config.resolution;
+  const { width, height } = getOutputDimensions(style.aspectRatio, targetRes);
+  const fps = config.targetSizeMb ? sizing.gifFps : Math.min(15, config.fps);
+  const gifMaxColors = config.targetSizeMb ? sizing.gifColors : 160;
   const totalFrames = Math.max(1, Math.ceil((totalOutputMs / 1000) * fps));
   const delayMs = Math.max(20, Math.round(1000 / fps));
 
@@ -146,6 +153,9 @@ export async function exportProjectToGif(
         if (cam) {
           await seekVideo(cam, resolved.sourceTimeMs / 1000);
         }
+        const activeCamSeg = params.cameraLayouts?.find(
+          (seg) => outMs >= seg.startOutMs && outMs <= seg.endOutMs,
+        );
         renderStudioFrame({
           ctx,
           width,
@@ -161,8 +171,11 @@ export async function exportProjectToGif(
           webcamSource: cam,
           webcamWidth: cam?.videoWidth || 0,
           webcamHeight: cam?.videoHeight || 0,
+          cameraLayoutOverride: activeCamSeg?.layout,
           isSyntheticDemo: clip.isSyntheticDemo,
           applyTelemetry: clip.isPrimaryRecording,
+          telemetryEvents: clip.isPrimaryRecording ? project.telemetry.events : undefined,
+          transcriptWords: clip.isPrimaryRecording ? params.transcriptWords : undefined,
           outputTimeMs: outMs,
           annotations: params.annotations,
           syntheticScratch,
@@ -170,7 +183,7 @@ export async function exportProjectToGif(
       }
 
       const imageData = ctx.getImageData(0, 0, width, height).data;
-      const palette = quantize(imageData, 160, { format: 'rgb565' });
+      const palette = quantize(imageData, gifMaxColors, { format: 'rgb565' });
       const indexed = applyPalette(imageData, palette, 'rgb565');
       gif.writeFrame(indexed, width, height, {
         palette,

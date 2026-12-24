@@ -1,4 +1,4 @@
-import type { LoadedProject, TelemetryData, TelemetryEvent } from '@shared/types';
+import type { LoadedProject, TelemetryData, TelemetryEvent, TranscriptWord } from '@shared/types';
 
 /**
  * Creates a rich 12-second synthetic demo recording with realistic cursor motion,
@@ -67,6 +67,70 @@ export function createSyntheticDemoProject(): LoadedProject {
     }
   }
 
+  // Include representative keyboard shortcuts so Keystroke Keycaps showcase immediately in the demo
+  events.push(
+    {
+      t: 1350,
+      x: 0.17,
+      y: 0.23,
+      type: 'keydown',
+      key: 'KeyK',
+      keyLabel: '⌘K',
+      modifiers: { meta: true },
+      isShortcut: true,
+    },
+    {
+      t: 8650,
+      x: 0.84,
+      y: 0.14,
+      type: 'keydown',
+      key: 'Enter',
+      keyLabel: '⌘↵',
+      modifiers: { meta: true },
+      isShortcut: true,
+    },
+    {
+      t: 11450,
+      x: 0.52,
+      y: 0.66,
+      type: 'keydown',
+      key: 'KeyC',
+      keyLabel: '⌘C',
+      modifiers: { meta: true },
+      isShortcut: true,
+    },
+  );
+  events.sort((a, b) => a.t - b.t);
+
+  // Pre-timed word-level transcript (including sample fillers & pause) so users can test Doc-Style Editing instantly
+  const demoTranscript: TranscriptWord[] = [
+    { id: 'w_1', text: 'Welcome', startMs: 250, endMs: 650 },
+    { id: 'w_2', text: 'to', startMs: 660, endMs: 820 },
+    { id: 'w_3', text: 'ScreenCraft', startMs: 840, endMs: 1420 },
+    { id: 'w_4', text: 'Studio.', startMs: 1440, endMs: 1920 },
+    { id: 'w_5', text: 'Um,', startMs: 1960, endMs: 2340, isFiller: true },
+    { id: 'w_6', text: 'every', startMs: 2380, endMs: 2740 },
+    { id: 'w_7', text: 'click', startMs: 2760, endMs: 3120 },
+    { id: 'w_8', text: 'generates', startMs: 3140, endMs: 3680 },
+    { id: 'w_9', text: 'smooth', startMs: 3700, endMs: 4120 },
+    { id: 'w_10', text: 'auto-zoom', startMs: 4140, endMs: 4720 },
+    { id: 'w_11', text: '[1.4s pause]', startMs: 4750, endMs: 6150, isPause: true },
+    { id: 'w_12', text: 'and', startMs: 6180, endMs: 6420 },
+    { id: 'w_13', text: 'uh,', startMs: 6450, endMs: 6820, isFiller: true },
+    { id: 'w_14', text: 'focus', startMs: 6860, endMs: 7240 },
+    { id: 'w_15', text: 'lens', startMs: 7260, endMs: 7660 },
+    { id: 'w_16', text: 'magnification.', startMs: 7680, endMs: 8450 },
+    { id: 'w_17', text: 'Publish', startMs: 8520, endMs: 9040 },
+    { id: 'w_18', text: 'crisp', startMs: 9060, endMs: 9440 },
+    { id: 'w_19', text: '4K', startMs: 9460, endMs: 9820 },
+    { id: 'w_20', text: 'MP4', startMs: 9840, endMs: 10300 },
+    { id: 'w_21', text: 'or', startMs: 10320, endMs: 10520 },
+    { id: 'w_22', text: 'GIF', startMs: 10540, endMs: 10940 },
+    { id: 'w_23', text: 'locally', startMs: 10960, endMs: 11520 },
+    { id: 'w_24', text: 'in', startMs: 11540, endMs: 11760 },
+    { id: 'w_25', text: 'seconds.', startMs: 11780, endMs: 12650 },
+  ];
+
   const telemetry: TelemetryData = {
     fps,
     durationMs,
@@ -85,6 +149,7 @@ export function createSyntheticDemoProject(): LoadedProject {
     dirPath: '',
     screenVideoUrl: '',
     telemetry,
+    transcript: demoTranscript,
     isSyntheticDemo: true,
   };
 }

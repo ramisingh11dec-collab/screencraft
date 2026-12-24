@@ -2,6 +2,8 @@ import { temporal } from 'zundo';
 import { create } from 'zustand';
 import { immer } from 'zustand/middleware/immer';
 import type {
+  CameraLayoutMode,
+  CameraLayoutSegment,
   EditorAnnotation,
   EditorAnnotationKind,
   LoadedProject,
@@ -9,19 +11,24 @@ import type {
   SlideVariant,
   StudioStyle,
   TimelineClip,
+  TranscriptWord,
   VideoClip,
+  VoiceoverClip,
   ZoomBlock,
 } from '@shared/types';
 import { generateAutoZoomBlocks, type AutoZoomOptions } from '@/engine/autoZoom';
 import { DEFAULT_STUDIO_STYLE } from '@/engine/presets';
 import {
+  duplicateTimelineClip,
   getClipRanges,
   getTotalTimelineDurationMs,
   mapPrimarySourceToOutputMs,
   reorderTimelineClips,
   resolveTimelineAt,
   splitVideoClipAtOutputMs,
+  syncPrimaryClipsWithDeletedIntervals,
 } from '@/engine/timelineMapper';
+import { computeDeletedIntervalsFromTranscript } from '@/engine/transcriptEngine';
 
 export type EditorDrawTool = 'select' | EditorAnnotationKind;
 
@@ -31,6 +38,9 @@ export interface EditorState {
   clips: TimelineClip[];
   zoomBlocks: ZoomBlock[];
   annotations: EditorAnnotation[];
+  transcript: TranscriptWord[];
+  voiceovers: VoiceoverClip[];
+  cameraLayouts: CameraLayoutSegment[];
   style: StudioStyle;
 
   // Ephemeral playback/selection/tool state (excluded from Undo/Redo)
@@ -54,6 +64,21 @@ export interface EditorState {
   updateZoomBlock: (id: string, patch: Partial<ZoomBlock>) => void;
   deleteZoomBlock: (id: string) => void;
 
+  // Doc-Style Transcript Editing Actions
+  setTranscript: (words: TranscriptWord[]) => void;
+  toggleTranscriptWordDeleted: (wordId: string) => void;
+  deleteTranscriptWordRange: (wordIds: string[]) => void;
+  updateTranscriptWordText: (wordId: string, text: string) => void;
+  removeAllFillerWords: () => number;
+  shortenAllLongPauses: () => number;
+  restoreAllTranscriptWords: () => void;
+
+  // Audio Voiceover & Camera Layout Segments
+  addVoiceover: (vo: Omit<VoiceoverClip, 'id'>) => VoiceoverClip;
+  deleteVoiceover: (id: string) => void;
+  addCameraLayoutSegment: (layout: CameraLayoutMode) => CameraLayoutSegment;
+  deleteCameraLayoutSegment: (id: string) => void;
+
   // Non-destructive Canvas Annotation & Privacy Blur Actions
   addAnnotation: (annotation: Omit<EditorAnnotation, 'id'>) => EditorAnnotation;
   updateAnnotation: (id: string, patch: Partial<EditorAnnotation>) => void;
@@ -66,6 +91,7 @@ export interface EditorState {
 
   // Unified Magnetic Multi-Clip Actions
   splitAtPlayhead: () => boolean;
+  duplicateClip: (id: string) => boolean;
   insertSlideAtPlayhead: (variant?: SlideVariant, position?: 'playhead' | 'start' | 'end') => SlideClip;
   appendVideoClip: (payload: {
     label: string;
@@ -78,6 +104,7 @@ export interface EditorState {
   reorderClip: (fromIndex: number, toIndex: number) => void;
 
   updateStyle: (updater: (draft: StudioStyle) => void) => void;
+  replaceStyle: (nextStyle: StudioStyle) => void;
   setCurrentTimeMs: (ms: number) => void;
   setIsPlaying: (playing: boolean) => void;
   setPlaybackRate: (rate: number) => void;
@@ -100,6 +127,9 @@ function loadInitialStudioStyle(): StudioStyle {
       ...saved,
       cursor: { ...base.cursor, ...(saved.cursor ?? {}) },
       webcam: { ...base.webcam, ...(saved.webcam ?? {}) },
+      keycaps: { ...base.keycaps!, ...(saved.keycaps ?? {}) },
+      captions: { ...base.captions!, ...(saved.captions ?? {}) },
+      audio: { ...base.audio!, ...(saved.audio ?? {}) },
     };
   } catch {
     return base;
@@ -123,6 +153,9 @@ export const useEditorStore = create<EditorState>()(
       clips: [],
       zoomBlocks: [],
       annotations: [],
+      transcript: [],
+      voiceovers: [],
+      cameraLayouts: [],
       style: loadInitialStudioStyle(),
       currentTimeMs: 0,
       isPlaying: false,
@@ -159,6 +192,9 @@ export const useEditorStore = create<EditorState>()(
           draft.clips = [primaryClip];
           draft.zoomBlocks = autoBlocks;
           draft.annotations = [];
+          draft.transcript = project.transcript ? structuredClone(project.transcript) : [];
+          draft.voiceovers = [];
+          draft.cameraLayouts = [];
           draft.currentTimeMs = 0;
           draft.isPlaying = false;
           draft.playbackRate = 1;
@@ -182,12 +218,221 @@ export const useEditorStore = create<EditorState>()(
           draft.clips = [];
           draft.zoomBlocks = [];
           draft.annotations = [];
+          draft.transcript = [];
+          draft.voiceovers = [];
+          draft.cameraLayouts = [];
           draft.isPlaying = false;
           draft.currentTimeMs = 0;
           draft.selectedBlockId = null;
           draft.selectedClipId = null;
           draft.selectedAnnotationId = null;
           draft.activeDrawTool = 'select';
+        });
+      },
+
+      setTranscript: (words) => {
+        set((draft) => {
+          draft.transcript = words;
+        });
+      },
+
+      toggleTranscriptWordDeleted: (wordId) => {
+        set((draft) => {
+          const target = draft.transcript.find((w) => w.id === wordId);
+          if (!target || !draft.project) return;
+          target.deleted = !target.deleted;
+          const dur = Math.max(1000, draft.project.telemetry.durationMs || 10000);
+          const template: VideoClip = {
+            id: 'clip_primary',
+            kind: 'video',
+            label: draft.projectName || 'Main Recording',
+            videoUrl: draft.project.screenVideoUrl,
+            webcamUrl: draft.project.webcamVideoUrl,
+            sourceStartMs: 0,
+            sourceEndMs: dur,
+            sourceDurationMs: dur,
+            speed: 1,
+            muted: false,
+            isPrimaryRecording: true,
+            isSyntheticDemo: draft.project.isSyntheticDemo,
+          };
+          const cuts = computeDeletedIntervalsFromTranscript(draft.transcript);
+          draft.clips = syncPrimaryClipsWithDeletedIntervals(draft.clips, template, cuts);
+          const maxOut = getTotalTimelineDurationMs(draft.clips);
+          if (draft.currentTimeMs > maxOut) draft.currentTimeMs = Math.max(0, maxOut - 50);
+        });
+      },
+
+      deleteTranscriptWordRange: (wordIds) => {
+        if (wordIds.length === 0) return;
+        const idSet = new Set(wordIds);
+        set((draft) => {
+          if (!draft.project) return;
+          for (const w of draft.transcript) {
+            if (idSet.has(w.id)) w.deleted = true;
+          }
+          const dur = Math.max(1000, draft.project.telemetry.durationMs || 10000);
+          const template: VideoClip = {
+            id: 'clip_primary',
+            kind: 'video',
+            label: draft.projectName || 'Main Recording',
+            videoUrl: draft.project.screenVideoUrl,
+            webcamUrl: draft.project.webcamVideoUrl,
+            sourceStartMs: 0,
+            sourceEndMs: dur,
+            sourceDurationMs: dur,
+            speed: 1,
+            muted: false,
+            isPrimaryRecording: true,
+            isSyntheticDemo: draft.project.isSyntheticDemo,
+          };
+          const cuts = computeDeletedIntervalsFromTranscript(draft.transcript);
+          draft.clips = syncPrimaryClipsWithDeletedIntervals(draft.clips, template, cuts);
+          const maxOut = getTotalTimelineDurationMs(draft.clips);
+          if (draft.currentTimeMs > maxOut) draft.currentTimeMs = Math.max(0, maxOut - 50);
+        });
+      },
+
+      updateTranscriptWordText: (wordId, text) => {
+        set((draft) => {
+          const target = draft.transcript.find((w) => w.id === wordId);
+          if (target) {
+            target.text = text.trim() || target.text;
+          }
+        });
+      },
+
+      removeAllFillerWords: () => {
+        let count = 0;
+        set((draft) => {
+          if (!draft.project) return;
+          for (const w of draft.transcript) {
+            if (w.isFiller && !w.deleted) {
+              w.deleted = true;
+              count++;
+            }
+          }
+          if (count === 0) return;
+          const dur = Math.max(1000, draft.project.telemetry.durationMs || 10000);
+          const template: VideoClip = {
+            id: 'clip_primary',
+            kind: 'video',
+            label: draft.projectName || 'Main Recording',
+            videoUrl: draft.project.screenVideoUrl,
+            webcamUrl: draft.project.webcamVideoUrl,
+            sourceStartMs: 0,
+            sourceEndMs: dur,
+            sourceDurationMs: dur,
+            speed: 1,
+            muted: false,
+            isPrimaryRecording: true,
+            isSyntheticDemo: draft.project.isSyntheticDemo,
+          };
+          const cuts = computeDeletedIntervalsFromTranscript(draft.transcript);
+          draft.clips = syncPrimaryClipsWithDeletedIntervals(draft.clips, template, cuts);
+          const maxOut = getTotalTimelineDurationMs(draft.clips);
+          if (draft.currentTimeMs > maxOut) draft.currentTimeMs = Math.max(0, maxOut - 50);
+        });
+        return count;
+      },
+
+      shortenAllLongPauses: () => {
+        let count = 0;
+        set((draft) => {
+          if (!draft.project) return;
+          for (const w of draft.transcript) {
+            if (w.isPause && !w.deleted) {
+              w.deleted = true;
+              count++;
+            }
+          }
+          if (count === 0) return;
+          const dur = Math.max(1000, draft.project.telemetry.durationMs || 10000);
+          const template: VideoClip = {
+            id: 'clip_primary',
+            kind: 'video',
+            label: draft.projectName || 'Main Recording',
+            videoUrl: draft.project.screenVideoUrl,
+            webcamUrl: draft.project.webcamVideoUrl,
+            sourceStartMs: 0,
+            sourceEndMs: dur,
+            sourceDurationMs: dur,
+            speed: 1,
+            muted: false,
+            isPrimaryRecording: true,
+            isSyntheticDemo: draft.project.isSyntheticDemo,
+          };
+          const cuts = computeDeletedIntervalsFromTranscript(draft.transcript);
+          draft.clips = syncPrimaryClipsWithDeletedIntervals(draft.clips, template, cuts);
+          const maxOut = getTotalTimelineDurationMs(draft.clips);
+          if (draft.currentTimeMs > maxOut) draft.currentTimeMs = Math.max(0, maxOut - 50);
+        });
+        return count;
+      },
+
+      restoreAllTranscriptWords: () => {
+        set((draft) => {
+          if (!draft.project) return;
+          for (const w of draft.transcript) {
+            w.deleted = false;
+          }
+          const dur = Math.max(1000, draft.project.telemetry.durationMs || 10000);
+          const template: VideoClip = {
+            id: 'clip_primary',
+            kind: 'video',
+            label: draft.projectName || 'Main Recording',
+            videoUrl: draft.project.screenVideoUrl,
+            webcamUrl: draft.project.webcamVideoUrl,
+            sourceStartMs: 0,
+            sourceEndMs: dur,
+            sourceDurationMs: dur,
+            speed: 1,
+            muted: false,
+            isPrimaryRecording: true,
+            isSyntheticDemo: draft.project.isSyntheticDemo,
+          };
+          draft.clips = syncPrimaryClipsWithDeletedIntervals(draft.clips, template, []);
+        });
+      },
+
+      addVoiceover: (vo) => {
+        const created: VoiceoverClip = {
+          ...vo,
+          id: `vo_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        };
+        set((draft) => {
+          draft.voiceovers.push(created);
+        });
+        return created;
+      },
+
+      deleteVoiceover: (id) => {
+        set((draft) => {
+          draft.voiceovers = draft.voiceovers.filter((v) => v.id !== id);
+        });
+      },
+
+      addCameraLayoutSegment: (layout) => {
+        const state = get();
+        const total = Math.max(1000, getTotalTimelineDurationMs(state.clips));
+        const startOutMs = Math.max(0, Math.round(state.currentTimeMs));
+        const endOutMs = Math.min(total, startOutMs + 2500);
+        const seg: CameraLayoutSegment = {
+          id: `camlay_${Date.now()}`,
+          startOutMs,
+          endOutMs: Math.max(startOutMs + 400, endOutMs),
+          layout,
+        };
+        set((draft) => {
+          draft.cameraLayouts.push(seg);
+          draft.cameraLayouts.sort((a, b) => a.startOutMs - b.startOutMs);
+        });
+        return seg;
+      },
+
+      deleteCameraLayoutSegment: (id) => {
+        set((draft) => {
+          draft.cameraLayouts = draft.cameraLayouts.filter((s) => s.id !== id);
         });
       },
 
@@ -393,6 +638,18 @@ export const useEditorStore = create<EditorState>()(
         return true;
       },
 
+      duplicateClip: (id) => {
+        const state = get();
+        const res = duplicateTimelineClip(state.clips, id);
+        if (!res) return false;
+        set((draft) => {
+          draft.clips = res.clips;
+          draft.selectedClipId = res.duplicatedId;
+          draft.selectedBlockId = null;
+        });
+        return true;
+      },
+
       insertSlideAtPlayhead: (variant = 'title', position = 'playhead') => {
         const state = get();
         const id = `slide_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
@@ -510,7 +767,10 @@ export const useEditorStore = create<EditorState>()(
               target.sourceDurationMs,
               Math.max(target.sourceStartMs + 250, Math.round(target.sourceEndMs)),
             );
-            target.speed = Math.max(0.5, Math.min(2.0, Number((target.speed || 1).toFixed(2))));
+            target.speed = Math.max(0.25, Math.min(8.0, Number((target.speed || 1).toFixed(2))));
+            if (target.volume !== undefined) {
+              target.volume = Math.max(0, Math.min(2.0, Number(target.volume.toFixed(2))));
+            }
           } else {
             const p = patch as Partial<SlideClip>;
             Object.assign(target, p);
@@ -555,6 +815,13 @@ export const useEditorStore = create<EditorState>()(
       updateStyle: (updater) => {
         set((draft) => {
           updater(draft.style);
+        });
+        persistStudioStyle(get().style);
+      },
+
+      replaceStyle: (nextStyle) => {
+        set((draft) => {
+          draft.style = nextStyle;
         });
         persistStudioStyle(get().style);
       },
@@ -627,6 +894,9 @@ export const useEditorStore = create<EditorState>()(
         clips: state.clips,
         zoomBlocks: state.zoomBlocks,
         annotations: state.annotations,
+        transcript: state.transcript,
+        voiceovers: state.voiceovers,
+        cameraLayouts: state.cameraLayouts,
         style: state.style,
         projectName: state.projectName,
       }),

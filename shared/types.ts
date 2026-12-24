@@ -1,5 +1,12 @@
 export type MouseButton = 'left' | 'right' | 'middle';
 
+export interface KeyModifiers {
+  meta?: boolean;
+  ctrl?: boolean;
+  alt?: boolean;
+  shift?: boolean;
+}
+
 export interface TelemetryEvent {
   /** Timestamp in milliseconds relative to recording start */
   t: number;
@@ -10,6 +17,11 @@ export interface TelemetryEvent {
   type: 'move' | 'click' | 'mousedown' | 'mouseup' | 'keydown';
   button?: MouseButton;
   key?: string;
+  /** Human-readable keycap label (e.g. '⌘S', 'Ctrl+K', 'Enter') */
+  keyLabel?: string;
+  modifiers?: KeyModifiers;
+  /** True when key event is a modifier shortcut or action key (Enter/Esc/Tab) */
+  isShortcut?: boolean;
 }
 
 export interface DisplayMetrics {
@@ -117,7 +129,19 @@ export interface ZoomBlock {
   transitionMs: number;
 }
 
-export type AspectRatioId = '16:9' | '9:16' | '1:1' | '4:3';
+export type AspectRatioId = '16:9' | '9:16' | '1:1' | '4:5' | '4:3';
+
+export type DeviceFrameId = 'none' | 'macbook' | 'browser' | 'iphone' | 'ipad';
+
+export type ZoomMode = 'camera' | 'loupe' | 'both';
+
+export type BackdropCollection =
+  | 'solar'
+  | 'aurora'
+  | 'midnight'
+  | 'pastel'
+  | 'neon'
+  | 'studio';
 
 export interface AspectRatioPreset {
   id: AspectRatioId;
@@ -129,19 +153,32 @@ export interface AspectRatioPreset {
 export interface BackdropPreset {
   id: string;
   name: string;
-  type: 'gradient' | 'solid';
+  collection?: BackdropCollection;
+  type: 'gradient' | 'solid' | 'mesh';
   colors: string[];
   angle?: number;
 }
 
 export type WebcamCorner = 'bottom-right' | 'bottom-left' | 'top-right' | 'top-left';
+export type CameraLayoutMode = 'pip' | 'split' | 'fullscreen' | 'hidden';
+
+export interface CameraLayoutSegment {
+  id: string;
+  startOutMs: number;
+  endOutMs: number;
+  layout: CameraLayoutMode;
+}
 
 export interface WebcamConfig {
   enabled: boolean;
   corner: WebcamCorner;
   sizePct: number; // percentage of canvas min dimension (e.g. 18)
-  shape: 'circle' | 'rounded';
+  shape: 'circle' | 'rounded' | 'square';
   mirror: boolean;
+  /** Layout mode: floating PiP, 50/50 Split Screen, Fullscreen Camera, or Hidden */
+  layout?: CameraLayoutMode;
+  /** Soft virtual background blur / vignette around camera frame (0-20px) */
+  backgroundBlur?: number;
 }
 
 export interface CursorConfig {
@@ -150,12 +187,79 @@ export interface CursorConfig {
   smoothing: number; // 0 (raw) to 1 (buttery smooth spring)
   clickRipple: boolean;
   rippleColor: string;
-  /** Glowing highlight halo following the cursor (Screenity-style Cursor Highlight) */
+  /** Tactile liquid swell wave emanating from clicks */
+  clickSwell?: boolean;
+  /** Subtle velocity-aware cursor motion trail */
+  motionBlur?: boolean;
+  /** Synthesized subtle mechanical click audio in preview & export */
+  clickSound?: boolean;
+  /** Glowing highlight halo following the cursor */
   highlightHalo?: boolean;
   haloColor?: string;
   /** Dim everything outside a bright circular spotlight around the cursor */
   spotlight?: boolean;
   style: 'mac-dark' | 'mac-light' | 'minimal-ring';
+}
+
+export interface KeycapConfig {
+  enabled: boolean;
+  position: 'bottom-center' | 'bottom-left' | 'bottom-right';
+  size: 'sm' | 'md' | 'lg';
+  shortcutsOnly: boolean;
+}
+
+export interface CaptionConfig {
+  enabled: boolean;
+  mode: 'word' | 'line';
+  position: 'bottom' | 'center' | 'top';
+  style: 'pill' | 'bold' | 'minimal';
+  highlightColor: string;
+  fontSize: 'sm' | 'md' | 'lg';
+}
+
+export interface AudioPolishConfig {
+  /** Master voice cleanup chain (HPF + Noise Reduction + De-Esser + -14 LUFS Leveler/Limiter) */
+  voicePolish: boolean;
+  noiseReduction: boolean;
+  deEsser: boolean;
+  loudnessNormalize: boolean;
+  /** Click SFX volume (0 to 1) */
+  clickSoundVolume: number;
+  /** Optional looping background music track (data/blob URL) */
+  bgMusicUrl?: string;
+  bgMusicName?: string;
+  bgMusicVolume: number; // 0 to 1
+}
+
+export interface TranscriptWord {
+  id: string;
+  text: string;
+  /** Source timestamp in ms relative to the primary recording (single time-map invariant!) */
+  startMs: number;
+  endMs: number;
+  /** True when the user deleted this word in Doc-Editor mode (cuts video & captions cleanly) */
+  deleted?: boolean;
+  /** True when auto-detected as a spoken filler word (um, uh, like, you know...) */
+  isFiller?: boolean;
+  /** True for detected long pause gaps (>650ms) so users can shorten pauses in 1 click */
+  isPause?: boolean;
+  confidence?: number;
+}
+
+export interface VoiceoverClip {
+  id: string;
+  label: string;
+  startOutMs: number;
+  durationMs: number;
+  audioUrl: string;
+  volume: number; // 0 to 2.0
+}
+
+export interface StudioPresetFile {
+  schemaVersion: '1.0.0';
+  name: string;
+  createdAt: string;
+  style: StudioStyle;
 }
 
 export type EditorAnnotationKind =
@@ -190,12 +294,28 @@ export interface StudioStyle {
   aspectRatio: AspectRatioId;
   backdropId: string;
   customGradient?: [string, string];
+  /** Optional user-uploaded wallpaper image data URL */
+  customBackdropDataUrl?: string;
+  /** Optional Gaussian blur radius (px) applied to custom wallpaper */
+  backdropBlurPx?: number;
+  /** Vector hardware/window bezel frame around the recording */
+  deviceFrame?: DeviceFrameId;
+  /** Auto-pan narrow aspect ratios (9:16, 1:1, 4:5) to follow the cursor smoothly */
+  narrowAutoPan?: boolean;
+  /** Zoom presentation: full camera zoom, floating glass loupe, or both */
+  zoomMode?: ZoomMode;
+  /** Glass magnifying loupe diameter as percentage of canvas min dimension (18-42) */
+  loupeSizePct?: number;
   paddingPct: number; // 0 to 16%
   borderRadius: number; // px at 1080p scale
   shadowIntensity: number; // 0 to 1
   insetBorder: boolean;
+  insetBorderColor?: string;
   cursor: CursorConfig;
+  keycaps?: KeycapConfig;
+  captions?: CaptionConfig;
   webcam: WebcamConfig;
+  audio?: AudioPolishConfig;
 }
 
 export interface TrimRange {
@@ -217,6 +337,8 @@ export interface VideoClip {
   sourceDurationMs: number;
   speed: number;
   muted: boolean;
+  /** Per-clip audio gain multiplier (0 to 2.0 = 0% to 200%, default 1.0) */
+  volume?: number;
   isPrimaryRecording?: boolean;
   isSyntheticDemo?: boolean;
 }
@@ -256,6 +378,8 @@ export interface LoadedProject {
   screenVideoUrl: string;
   webcamVideoUrl?: string;
   telemetry: TelemetryData;
+  /** Optional pre-loaded word-level transcript (in primary source time) */
+  transcript?: TranscriptWord[];
   /** Synthetic demo projects render a crisp animated mock app if no video file exists */
   isSyntheticDemo?: boolean;
 }
@@ -265,6 +389,8 @@ export interface ExportConfig {
   fps: 12 | 15 | 30 | 60;
   bitrateMbps: number;
   format: 'mp4' | 'webm' | 'gif';
+  /** Optional max target file size in MB (e.g., 10 for GitHub/Discord, 20 for Slack) */
+  targetSizeMb?: number | null;
 }
 
 export interface ExportProgress {
@@ -350,8 +476,17 @@ export interface ElectronAPI {
     telemetry: TelemetryData;
     zoomBlocks: ZoomBlock[];
     clips?: TimelineClip[];
+    transcript?: TranscriptWord[];
     style: StudioStyle;
   }) => Promise<string | null>;
+  captureDesktopScreenshot?: (displayId?: string) => Promise<{
+    dataUrl: string;
+    width: number;
+    height: number;
+  } | null>;
+  copyImageToClipboard?: (pngDataUrl: string) => Promise<boolean>;
+  savePngDataUrl?: (defaultFilename: string, pngDataUrl: string) => Promise<string | null>;
+  onGlobalAction?: (cb: (action: 'screenshot' | 'record' | 'present') => void) => () => void;
   revealInFolder: (filePath: string) => Promise<void>;
 }
 

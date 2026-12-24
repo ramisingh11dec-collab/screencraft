@@ -54,6 +54,20 @@ const api: ElectronAPI = {
     ipcRenderer.invoke('export:stream-write', streamId, chunk, position),
   endFileStream: (streamId: string) => ipcRenderer.invoke('export:stream-end', streamId),
   exportBundle: (payload) => ipcRenderer.invoke('export:bundle', payload),
+  captureDesktopScreenshot: (displayId?: string) =>
+    ipcRenderer.invoke('screenshot:capture', displayId),
+  copyImageToClipboard: (pngDataUrl: string) =>
+    ipcRenderer.invoke('screenshot:copy-clipboard', pngDataUrl),
+  savePngDataUrl: (defaultFilename: string, pngDataUrl: string) =>
+    ipcRenderer.invoke('screenshot:save-png', defaultFilename, pngDataUrl),
+  onGlobalAction: (cb) => {
+    const listener = (
+      _event: Electron.IpcRendererEvent,
+      action: 'screenshot' | 'record' | 'present',
+    ) => cb(action);
+    ipcRenderer.on('global:action', listener);
+    return () => ipcRenderer.removeListener('global:action', listener);
+  },
   revealInFolder: (filePath: string) => ipcRenderer.invoke('system:reveal-in-folder', filePath),
 };
 

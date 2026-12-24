@@ -7,6 +7,7 @@ import {
   CircleDot,
   Clock,
   Crop,
+  FileText,
   Film,
   FolderOpen,
   Layers,
@@ -39,8 +40,17 @@ import {
   parseExtensionLaunchContext,
   type ExtensionTelemetrySession,
 } from '@/engine/extensionBridge';
+import {
+  appendRecoveryChunk,
+  beginRecoverySession,
+  checkStorageHeadroom,
+  clearRecoverySession,
+  getPendingRecoverySession,
+  type RecoveredRecording,
+} from '@/engine/recoveryStore';
 import { OverlayPill } from './OverlayHUD';
 import { RegionSelectorCanvas } from './RegionSelector';
+import { ScreenshotStudio } from './ScreenshotStudio';
 import { WorkflowHeader } from './WorkflowHeader';
 
 interface RecorderViewProps {
@@ -185,6 +195,16 @@ export const RecorderView: React.FC<RecorderViewProps> = ({ onOpenProject }) => 
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+  const [screenshotOpen, setScreenshotOpen] = useState(false);
+  const [screenshotSeed, setScreenshotSeed] = useState<string | null>(null);
+  const [pendingRecovery, setPendingRecovery] = useState<RecoveredRecording | null>(null);
+  const [lowStorageWarning, setLowStorageWarning] = useState<string | null>(null);
+  const [teleprompterOpen, setTeleprompterOpen] = useState(false);
+  const [teleprompterText, setTeleprompterText] = useState(
+    '1. Welcome viewers & state the problem in 5 seconds.\n2. Click through the key workflow slowly so Auto-Zoom lands cleanly.\n3. Highlight key metrics, blur sensitive fields, and wrap with a CTA.',
+  );
+  const recoverySessionIdRef = useRef<string | null>(null);
+  const recoverySeqRef = useRef<number>(0);
 
   const screenRecorderRef = useRef<MediaRecorder | null>(null);
   const webcamRecorderRef = useRef<MediaRecorder | null>(null);
@@ -584,6 +604,45 @@ export const RecorderView: React.FC<RecorderViewProps> = ({ onOpenProject }) => 
   useEffect(() => {
     void refreshPermissionsAndSources();
     void refreshProjects();
+
+    // Check crash-safe recovery store & available storage headroom
+    void getPendingRecoverySession().then((rec) => {
+      if (rec) setPendingRecovery(rec);
+    });
+    void checkStorageHeadroom().then((res) => {
+      if (res.lowSpace) {
+        setLowStorageWarning(
+          `Low available storage (${res.availableGb.toFixed(2)} GB free). Free up space before recording long takes.`,
+        );
+      }
+    });
+
+    // Check if launched directly into Screenshot Markup mode from Chrome Extension
+    try {
+      const qs = new URLSearchParams(window.location.search);
+      if (qs.get('mode') === 'screenshot') {
+        const extChrome = (window as unknown as { chrome?: { storage?: { local?: { get: (k: string, cb: (r: Record<string, string>) => void) => void; remove: (k: string) => void } } } }).chrome;
+        if (extChrome?.storage?.local) {
+          extChrome.storage.local.get('sc_pending_screenshot', (res) => {
+            if (res?.sc_pending_screenshot) {
+              setScreenshotSeed(res.sc_pending_screenshot);
+              extChrome.storage?.local?.remove('sc_pending_screenshot');
+            }
+            setScreenshotOpen(true);
+          });
+        } else {
+          const stored = sessionStorage.getItem('screencraft_pending_screenshot');
+          if (stored) {
+            setScreenshotSeed(stored);
+            sessionStorage.removeItem('screencraft_pending_screenshot');
+          }
+          setScreenshotOpen(true);
+        }
+      }
+    } catch {
+      // Ignore query errors
+    }
+
     if (!window.electronAPI) return undefined;
 
     const unsubTick = window.electronAPI.onTelemetryTick((tick) => {
@@ -592,9 +651,18 @@ export const RecorderView: React.FC<RecorderViewProps> = ({ onOpenProject }) => 
     const unsubCmd = window.electronAPI.onOverlayCommand((cmd) => {
       handleOverlayCommandRef.current(cmd);
     });
+    const unsubGlobal = window.electronAPI.onGlobalAction?.((action) => {
+      if (action === 'screenshot') {
+        void window.electronAPI?.captureDesktopScreenshot?.().then((shot) => {
+          setScreenshotSeed(shot?.dataUrl ?? null);
+          setScreenshotOpen(true);
+        });
+      }
+    });
     return () => {
       unsubTick();
       unsubCmd();
+      unsubGlobal?.();
     };
   }, [refreshPermissionsAndSources, refreshProjects]);
 
@@ -707,6 +775,10 @@ export const RecorderView: React.FC<RecorderViewProps> = ({ onOpenProject }) => 
     } finally {
       cleanupStreams();
       setOverlayState(null);
+      if (recoverySessionIdRef.current) {
+        void clearRecoverySession(recoverySessionIdRef.current);
+        recoverySessionIdRef.current = null;
+      }
       showToast('Recording discarded');
     }
   }, [cleanupStreams, showToast]);
@@ -767,6 +839,10 @@ export const RecorderView: React.FC<RecorderViewProps> = ({ onOpenProject }) => 
       }
       cleanupStreams();
       setOverlayState(null);
+      if (recoverySessionIdRef.current) {
+        void clearRecoverySession(recoverySessionIdRef.current);
+        recoverySessionIdRef.current = null;
+      }
 
       const screenBlob = new Blob(screenChunksRef.current, { type: 'video/webm' });
       const targetApp = appIsPackaged ? 'ScreenCraft' : 'your Terminal / IDE';
@@ -1102,8 +1178,17 @@ export const RecorderView: React.FC<RecorderViewProps> = ({ onOpenProject }) => 
         mimeType: preferredMime,
         videoBitsPerSecond: 14_000_000,
       });
+      const recSessionId = `rec_${Date.now()}`;
+      recoverySessionIdRef.current = recSessionId;
+      recoverySeqRef.current = 0;
+      void beginRecoverySession(recSessionId, 'Interrupted Capture', preferredMime);
+
       screenRec.ondataavailable = (ev) => {
-        if (ev.data.size > 0) screenChunksRef.current.push(ev.data);
+        if (ev.data.size > 0) {
+          screenChunksRef.current.push(ev.data);
+          const seq = recoverySeqRef.current++;
+          void appendRecoveryChunk(recSessionId, seq, ev.data);
+        }
       };
 
       let webcamRec: MediaRecorder | null = null;
@@ -1352,6 +1437,40 @@ export const RecorderView: React.FC<RecorderViewProps> = ({ onOpenProject }) => 
               </button>
             )}
             <button
+              data-testid="recorder-screenshot-btn"
+              onClick={async () => {
+                try {
+                  if (window.electronAPI?.captureDesktopScreenshot) {
+                    const shot = await window.electronAPI.captureDesktopScreenshot();
+                    setScreenshotSeed(shot?.dataUrl ?? null);
+                  } else {
+                    setScreenshotSeed(null);
+                  }
+                } catch {
+                  setScreenshotSeed(null);
+                }
+                setScreenshotOpen(true);
+              }}
+              title="Capture or Paste Screenshot with Studio Markup (Arrows, Blur, Wallpaper, Cmd+C)"
+              className="flex items-center gap-1.5 rounded-full border border-white/10 bg-white/5 px-3 py-1.5 text-xs font-medium text-zinc-300 transition active:scale-95 hover:bg-white/10 hover:text-white"
+            >
+              <Camera className="h-3.5 w-3.5 text-sky-400" />
+              Screenshot
+            </button>
+            <button
+              data-testid="recorder-teleprompter-btn"
+              onClick={() => setTeleprompterOpen((v) => !v)}
+              title="Toggle Speaker Notes Teleprompter"
+              className={`flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition active:scale-95 ${
+                teleprompterOpen
+                  ? 'border-[#14f195]/50 bg-[#14f195]/15 text-[#14f195]'
+                  : 'border-white/10 bg-white/5 text-zinc-300 hover:bg-white/10 hover:text-white'
+              }`}
+            >
+              <FileText className="h-3.5 w-3.5" />
+              Notes
+            </button>
+            <button
               onClick={() => fileInputRef.current?.click()}
               className="flex items-center gap-1.5 rounded-full border border-white/10 bg-white/5 px-3 py-1.5 text-xs font-medium text-zinc-300 transition active:scale-95 hover:bg-white/10 hover:text-white"
             >
@@ -1372,6 +1491,86 @@ export const RecorderView: React.FC<RecorderViewProps> = ({ onOpenProject }) => 
       <div className="flex flex-1 overflow-hidden">
         {/* Main Capture Stage */}
         <main className="flex flex-1 flex-col overflow-y-auto p-6">
+          {/* Crash-Safe Interrupted Recording Recovery Banner */}
+          {pendingRecovery && (
+            <div
+              data-testid="recovery-banner"
+              className="mb-4 flex items-center justify-between gap-3 rounded-2xl border border-[#14f195]/40 bg-[#14f195]/10 px-4 py-3 text-xs text-emerald-100"
+            >
+              <div className="flex items-center gap-2.5">
+                <CheckCircle2 className="h-4 w-4 shrink-0 text-[#14f195]" />
+                <div>
+                  <span className="font-bold text-white">Interrupted Recording Recovered</span>
+                  <p className="mt-0.5 text-emerald-100/80">
+                    ScreenCraft safely saved chunks from your previous session (
+                    {(pendingRecovery.blob.size / (1024 * 1024)).toFixed(2)} MB).
+                  </p>
+                </div>
+              </div>
+              <div className="flex shrink-0 items-center gap-2">
+                <button
+                  onClick={() => {
+                    const url = URL.createObjectURL(pendingRecovery.blob);
+                    const rec = pendingRecovery;
+                    setPendingRecovery(null);
+                    void clearRecoverySession(rec.id);
+                    onOpenProject({
+                      id: rec.id,
+                      name: rec.name,
+                      createdAt: rec.startedAt,
+                      dirPath: '',
+                      screenVideoUrl: url,
+                      telemetry: rec.telemetry,
+                    });
+                  }}
+                  className="rounded-full bg-[#14f195] px-3.5 py-1.5 text-xs font-bold text-zinc-950"
+                >
+                  Open in Studio
+                </button>
+                <button
+                  onClick={() => {
+                    void clearRecoverySession(pendingRecovery.id);
+                    setPendingRecovery(null);
+                  }}
+                  className="rounded-full border border-white/15 bg-white/8 px-3 py-1.5 text-xs text-zinc-200 hover:bg-white/15"
+                >
+                  Dismiss
+                </button>
+              </div>
+            </div>
+          )}
+
+          {lowStorageWarning && (
+            <div className="mb-4 flex items-center gap-2.5 rounded-2xl border border-amber-400/40 bg-amber-500/12 px-4 py-2.5 text-xs text-amber-100">
+              <ShieldAlert className="h-4 w-4 shrink-0 text-amber-400" />
+              <span>{lowStorageWarning}</span>
+            </div>
+          )}
+
+          {/* Speaker Notes Teleprompter Card */}
+          {teleprompterOpen && (
+            <div
+              data-testid="teleprompter-panel"
+              className="mb-4 rounded-2xl border border-white/12 bg-[#12151f]/95 p-3.5 shadow-xl"
+            >
+              <div className="mb-2 flex items-center justify-between">
+                <span className="flex items-center gap-1.5 text-xs font-bold text-white">
+                  <FileText className="h-3.5 w-3.5 text-[#14f195]" />
+                  Speaker Notes Teleprompter
+                </span>
+                <span className="text-[10px] text-zinc-400">
+                  Hidden from desktop screen capture
+                </span>
+              </div>
+              <textarea
+                value={teleprompterText}
+                onChange={(e) => setTeleprompterText(e.target.value)}
+                rows={3}
+                className="w-full rounded-xl border border-white/10 bg-black/45 p-2.5 text-xs leading-relaxed text-zinc-100 outline-none focus:border-[#14f195]"
+              />
+            </div>
+          )}
+
           {/* Running from mounted DMG or outside /Applications banner */}
           {installLocationBannerVisible && (
             <div className="mb-4 flex items-center justify-between gap-3 rounded-2xl border border-sky-500/35 bg-sky-500/12 px-4 py-3 text-xs text-sky-100">
@@ -2192,6 +2391,15 @@ export const RecorderView: React.FC<RecorderViewProps> = ({ onOpenProject }) => 
             <span>Opening your tab capture in Studio…</span>
           </div>
         </div>
+      )}
+
+      {/* Screenshot & Markup Studio Modal */}
+      {screenshotOpen && (
+        <ScreenshotStudio
+          initialImageDataUrl={screenshotSeed}
+          onClose={() => setScreenshotOpen(false)}
+          onNotify={showToast}
+        />
       )}
 
       {/* Tactile Toast */}

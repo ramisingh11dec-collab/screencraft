@@ -9,7 +9,7 @@ Use the exact copy, URLs, and assets below to publish **ScreenCraft** to BOTH st
 ## 1. Upload Package & Visual Assets
 
 - **Extension ZIP (same file for Chrome & Edge):**
-  `release/ScreenCraft-Chrome-Edge-Extension-v0.3.1.zip`
+  `release/ScreenCraft-Chrome-Edge-Extension-v0.4.0.zip`
 - **Screenshots (`1280×800`, upload all 4):**
   - `release/store-assets/screenshot-1-autozoom.png`
   - `release/store-assets/screenshot-4-overlay.png`
@@ -44,13 +44,13 @@ Record crisp product demos, tutorials, and bug walkthroughs with 1-click tab rec
 ScreenCraft combines an in-page floating recording toolkit with an auto-zoom & magnetic multi-clip video editor straight inside Chrome and Edge. Everything runs locally on your machine using hardware-accelerated WebCodecs — no uploads and no accounts required.
 
 KEY FEATURES
-• 1-Click Tab, Screen & Camera Recording: Record your current tab in 1 click with an on-page 3-2-1 countdown and a draggable frosted-glass control dock (Pause, Resume, Restart, Discard, Finish, Mic Mute, Push-to-Talk via Alt, and Auto-Hide), or switch to Screen/Window or Camera-Only mode.
+• 1-Click Tab, Screen, Camera & Instant Screenshot Markup: Record your current tab in 1 click with an on-page 3-2-1 countdown and a draggable frosted-glass control dock (Pause, Resume, Restart, Discard, Finish, Mic Mute, Push-to-Talk via Alt, and Auto-Hide), or capture a styled screenshot with arrows, blur, and Studio wallpapers straight to clipboard.
+• Script Cut Editor & Synchronized Captions: Edit recordings directly from your transcript — trim filler words, tighten pauses, burn in animated word-highlight captions, and export cut-aligned SRT/VTT subtitles locally.
 • Live Highlighting, Drawing & Text Callouts: Annotate live webpages while recording using Highlighter, Pen, Auto-Fade Laser Pointer, Arrow, Box, Circle/Oval, Text Callouts, and Eraser in 6 colors & 3 stroke sizes with Undo, Redo & Clear — plus non-destructive canvas annotations right inside the Studio Editor.
 • 1-Click Live Privacy Blur: Hover and click any sensitive element on a webpage (emails, API keys, billing numbers, names) to blur it live while scrolling — automatically restored when recording stops. Also add permanent blur boxes in the Studio Editor.
-• Live Cursor FX & Interactive Webcam Bubble: Cycle between Click Ripples, Highlight Cursor Halo, and Focus Spotlight vignette (both live and in the Studio Editor), plus a draggable Webcam Bubble with Circle/Rounded shape, Mirror flip & Size controls.
-• Automatic Click Auto-Zoom: Captures your DOM clicks at 60 Hz during recording and automatically generates smooth 2.0× zoom glides — fully editable after recording.
-• Studio Backdrops, Magnetic Multi-Clip Timeline & Slides: Wrap recordings in polished gradients with rounded frames, split clips (S), drag-and-drop reorder, append MP4/WebM clips, and insert framed Title/Chapter slides.
-• Local 4K MP4, WebM & Animated GIF Export: Powered by WebCodecs + Mediabunny — export crisp 60 FPS H.264 MP4, VP9 WebM, or compact Animated GIFs for GitHub PRs, Slack, and Notion directly to disk.
+• Auto-Zoom, Optical Focus Lens, Keystroke Keycaps & Cursor FX: Captures clicks & shortcuts at 60 Hz (strictly ignoring password fields) to generate smooth 2.0× zoom glides or floating Focus Lens magnification, floating keycap badges, Click Ripples, Liquid Swell, Highlight Halo, and Focus Spotlight.
+• Studio Wallpapers, Device Bezels & Magnetic Multi-Clip Timeline: Choose from 29 procedural wallpapers or upload your own, wrap clips in MacBook/Browser/iPhone/iPad bezels, export 16:9/9:16/1:1/4:5 with smart cursor auto-pan, split clips (S/C), reorder, append MP4/WebM clips, and insert framed Title/Chapter slides.
+• Local 4K MP4, WebM & Animated GIF Export + Voice Mastering: Powered by WebCodecs + Mediabunny — export 60 FPS H.264 MP4, VP9 WebM, or compact Animated GIFs with optional <10 MB / <20 MB file-size budgeting and local broadcast voice cleanup.
 
 LOCAL PRIVACY & OPEN SOURCE (MIT)
 • No account or login required

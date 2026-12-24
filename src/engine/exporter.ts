@@ -1,5 +1,6 @@
 import {
   ALL_FORMATS,
+  AudioSample,
   AudioSampleSink,
   AudioSampleSource,
   BufferTarget,
@@ -14,15 +15,19 @@ import {
   type StreamTargetChunk,
 } from 'mediabunny';
 import type {
+  CameraLayoutSegment,
   EditorAnnotation,
   ExportConfig,
   ExportProgress,
   LoadedProject,
   StudioStyle,
   TimelineClip,
+  TranscriptWord,
   VideoClip,
+  VoiceoverClip,
   ZoomBlock,
 } from '@shared/types';
+import { computeTargetSizeSettings, renderMasteredAudioMix } from './audioEngine';
 import { renderSlideFrame, renderStudioFrame } from './compositor';
 import { exportProjectToGif } from './gifExporter';
 import { getOutputDimensions } from './presets';
@@ -39,6 +44,9 @@ export interface OfflineExportParams {
   style: StudioStyle;
   zoomBlocks: ZoomBlock[];
   annotations?: EditorAnnotation[];
+  transcriptWords?: TranscriptWord[];
+  voiceovers?: VoiceoverClip[];
+  cameraLayouts?: CameraLayoutSegment[];
   config: ExportConfig;
   onProgress: (progress: ExportProgress) => void;
   signal?: AbortSignal;
@@ -176,9 +184,22 @@ export async function exportProjectOffline(
       }
     }
 
-    const hasAnyAudio = videoClips.some(
-      (vc) => !vc.muted && vc.videoUrl && Boolean(videoDecoders.get(vc.videoUrl)?.audioSink),
+    const needsMasteredMix = Boolean(
+      style.audio?.voicePolish ||
+        style.audio?.bgMusicUrl ||
+        style.cursor.clickSound ||
+        (params.voiceovers && params.voiceovers.length > 0) ||
+        videoClips.some((vc) => vc.volume !== undefined && Math.abs(vc.volume - 1) > 0.02),
     );
+
+    const hasAnyAudio =
+      needsMasteredMix ||
+      videoClips.some(
+        (vc) => !vc.muted && vc.videoUrl && Boolean(videoDecoders.get(vc.videoUrl)?.audioSink),
+      );
+
+    const targetSizing = computeTargetSizeSettings(config, totalOutputMs);
+    const effectiveBitrateMbps = targetSizing.bitrateMbps;
 
     const outputFormat =
       config.format === 'mp4'
@@ -209,7 +230,7 @@ export async function exportProjectOffline(
 
     const videoSource = new CanvasSource(canvas, {
       codec: config.format === 'mp4' ? 'avc' : 'vp9',
-      bitrate: config.bitrateMbps * 1_000_000,
+      bitrate: Math.round(effectiveBitrateMbps * 1_000_000),
       hardwareAcceleration: 'prefer-hardware',
     });
     output.addVideoTrack(videoSource, { frameRate: fps });
@@ -318,6 +339,9 @@ export async function exportProjectOffline(
         }
 
         try {
+          const activeCamSeg = params.cameraLayouts?.find(
+            (seg) => outTimeMs >= seg.startOutMs && outTimeMs <= seg.endOutMs,
+          );
           renderStudioFrame({
             ctx,
             width,
@@ -349,8 +373,11 @@ export async function exportProjectOffline(
               webcamSample?.displayHeight ??
               wDecoder?.fallbackVideo?.videoHeight ??
               0,
+            cameraLayoutOverride: activeCamSeg?.layout,
             isSyntheticDemo: vc.isSyntheticDemo,
             applyTelemetry: Boolean(vc.isPrimaryRecording),
+            telemetryEvents: vc.isPrimaryRecording ? project.telemetry.events : undefined,
+            transcriptWords: vc.isPrimaryRecording ? params.transcriptWords : undefined,
             outputTimeMs: outTimeMs,
             annotations: params.annotations,
             syntheticScratch,
@@ -380,7 +407,7 @@ export async function exportProjectOffline(
 
     videoSource.close();
 
-    // Transfer trimmed & shifted audio from every unmuted VideoClip in timeline order
+    // Transfer mastered or direct trimmed & shifted audio from every unmuted VideoClip
     if (audioSource) {
       onProgress({
         phase: 'muxing',
@@ -389,27 +416,68 @@ export async function exportProjectOffline(
         percent: 95,
       });
 
-      let lastAudioOutSec = -1;
-      for (const range of clipRanges) {
-        if (range.clip.kind !== 'video' || range.clip.muted || !range.clip.videoUrl) continue;
-        const decoder = videoDecoders.get(range.clip.videoUrl);
-        if (!decoder?.audioSink) continue;
-
-        const srcStartSec = range.clip.sourceStartMs / 1000;
-        const srcEndSec = range.clip.sourceEndMs / 1000;
-        const outBaseSec = range.startOutMs / 1000;
-        const clipSpeed = Math.max(0.25, Math.min(4, range.clip.speed || 1));
-
-        for await (const audioSample of decoder.audioSink.samples(srcStartSec, srcEndSec)) {
-          try {
+      let wroteMastered = false;
+      if (needsMasteredMix) {
+        const mastered = await renderMasteredAudioMix({
+          clips,
+          telemetryEvents: project.telemetry.events,
+          audioConfig: style.audio,
+          clickSoundEnabled: Boolean(style.cursor.clickSound),
+          voiceovers: params.voiceovers,
+          sampleRate: 48000,
+        });
+        if (mastered && mastered.length > 0) {
+          const sr = mastered.sampleRate;
+          const chCount = mastered.numberOfChannels;
+          const chunkFrames = 4096;
+          for (let offset = 0; offset < mastered.length; offset += chunkFrames) {
             if (signal?.aborted) break;
-            const localSec = Math.max(0, audioSample.timestamp - srcStartSec) / clipSpeed;
-            const outTs = Math.max(lastAudioOutSec + 0.001, outBaseSec + localSec);
-            audioSample.setTimestamp(outTs);
-            lastAudioOutSec = outTs;
-            await audioSource.add(audioSample);
-          } finally {
-            audioSample.close();
+            const len = Math.min(chunkFrames, mastered.length - offset);
+            const planar = new Float32Array(len * chCount);
+            for (let ch = 0; ch < chCount; ch++) {
+              const chData = mastered.getChannelData(ch).subarray(offset, offset + len);
+              planar.set(chData, ch * len);
+            }
+            const sample = new AudioSample({
+              format: 'f32-planar',
+              sampleRate: sr,
+              numberOfChannels: chCount,
+              timestamp: offset / sr,
+              data: planar,
+            });
+            try {
+              await audioSource.add(sample);
+            } finally {
+              sample.close();
+            }
+          }
+          wroteMastered = true;
+        }
+      }
+
+      if (!wroteMastered) {
+        let lastAudioOutSec = -1;
+        for (const range of clipRanges) {
+          if (range.clip.kind !== 'video' || range.clip.muted || !range.clip.videoUrl) continue;
+          const decoder = videoDecoders.get(range.clip.videoUrl);
+          if (!decoder?.audioSink) continue;
+
+          const srcStartSec = range.clip.sourceStartMs / 1000;
+          const srcEndSec = range.clip.sourceEndMs / 1000;
+          const outBaseSec = range.startOutMs / 1000;
+          const clipSpeed = Math.max(0.25, Math.min(8, range.clip.speed || 1));
+
+          for await (const audioSample of decoder.audioSink.samples(srcStartSec, srcEndSec)) {
+            try {
+              if (signal?.aborted) break;
+              const localSec = Math.max(0, audioSample.timestamp - srcStartSec) / clipSpeed;
+              const outTs = Math.max(lastAudioOutSec + 0.001, outBaseSec + localSec);
+              audioSample.setTimestamp(outTs);
+              lastAudioOutSec = outTs;
+              await audioSource.add(audioSample);
+            } finally {
+              audioSample.close();
+            }
           }
         }
       }

@@ -18,6 +18,51 @@ interface UiohookMouseEvent {
 
 interface UiohookKeyEvent {
   keycode: number;
+  ctrlKey?: boolean;
+  altKey?: boolean;
+  shiftKey?: boolean;
+  metaKey?: boolean;
+}
+
+const UIOHOOK_KEY_MAP: Record<number, string> = {
+  1: 'Esc',
+  14: '⌫',
+  15: 'Tab',
+  28: '↵',
+  57: 'Space',
+  30: 'A', 48: 'B', 46: 'C', 32: 'D', 18: 'E', 33: 'F', 34: 'G', 35: 'H',
+  23: 'I', 36: 'J', 37: 'K', 38: 'L', 50: 'M', 49: 'N', 24: 'O', 25: 'P',
+  16: 'Q', 19: 'R', 31: 'S', 20: 'T', 22: 'U', 47: 'V', 17: 'W', 45: 'X',
+  21: 'Y', 44: 'Z',
+  2: '1', 3: '2', 4: '3', 5: '4', 6: '5', 7: '6', 8: '7', 9: '8', 10: '9', 11: '0',
+};
+
+function formatUiohookKey(ev: UiohookKeyEvent): {
+  label: string;
+  isShortcut: boolean;
+  modifiers: { meta?: boolean; ctrl?: boolean; alt?: boolean; shift?: boolean };
+} | null {
+  const base = UIOHOOK_KEY_MAP[ev.keycode];
+  if (!base) return null;
+  const isMac = process.platform === 'darwin';
+  const hasMod = Boolean(ev.metaKey || ev.ctrlKey || ev.altKey);
+  const isActionKey = base === 'Esc' || base === '↵' || base === 'Tab';
+  const parts: string[] = [];
+  if (ev.ctrlKey) parts.push(isMac ? '⌃' : 'Ctrl');
+  if (ev.altKey) parts.push(isMac ? '⌥' : 'Alt');
+  if (ev.shiftKey && (hasMod || isActionKey)) parts.push(isMac ? '⇧' : 'Shift');
+  if (ev.metaKey) parts.push(isMac ? '⌘' : 'Win');
+  parts.push(base);
+  return {
+    label: isMac ? parts.join('') : parts.join('+'),
+    isShortcut: hasMod || isActionKey,
+    modifiers: {
+      meta: Boolean(ev.metaKey),
+      ctrl: Boolean(ev.ctrlKey),
+      alt: Boolean(ev.altKey),
+      shift: Boolean(ev.shiftKey),
+    },
+  };
 }
 
 interface UiohookModule {
@@ -175,6 +220,10 @@ export class TelemetryRecorder {
 
         this.uiohook.on('keydown', (ev: UiohookKeyEvent) => {
           if (!this.isRecording) return;
+          const formatted = formatUiohookKey(ev);
+          if (!formatted) return;
+          // Only record keyboard shortcuts & action keys globally so typed passwords are NEVER logged
+          if (!formatted.isShortcut) return;
           const t = Math.round(performance.now() - this.startPerfMs);
           const last = this.events[this.events.length - 1];
           this.events.push({
@@ -183,6 +232,9 @@ export class TelemetryRecorder {
             y: last?.y ?? 0.5,
             type: 'keydown',
             key: String(ev.keycode),
+            keyLabel: formatted.label,
+            modifiers: formatted.modifiers,
+            isShortcut: true,
           });
         });
 

@@ -216,6 +216,10 @@ async function runSuite() {
       openHandles.delete(id);
     }
   });
+  ipcMain.handle('screenshot:capture', async () => null);
+  ipcMain.handle('screenshot:copy-clipboard', () => true);
+  ipcMain.handle('screenshot:save-png', async () => null);
+  ipcMain.handle('overlay:set-draw-mode', () => {});
 
   const mainWin = new BrowserWindow({
     width: 1360,
@@ -511,14 +515,16 @@ async function runSuite() {
 
     // Verify Enhanced Vector Cursor defaults OFF on real capture (prevents double macOS cursor!)
     const cursorDefaultCheck = await mainWin.webContents.executeJavaScript(`(async () => {
-      const cursorTab = [...document.querySelectorAll('button')].find(b => b.textContent.trim() === 'Cursor');
+      const cursorTab = document.querySelector('[data-testid="inspector-tab-cursor"]');
       cursorTab?.click();
       await new Promise(r => setTimeout(r, 120));
-      const switches = [...document.querySelectorAll('button[role="switch"]')];
-      const states = switches.map(s => s.getAttribute('aria-checked'));
-      const backdropTab = [...document.querySelectorAll('button')].find(b => b.textContent.trim() === 'Backdrop');
+      const vectorSw = document.querySelector('button[role="switch"][aria-label="Enhanced Vector Cursor"]');
+      const rippleSw = document.querySelector('button[role="switch"][aria-label="Radial Click Ripples"]');
+      const vectorCursorChecked = vectorSw?.getAttribute('aria-checked');
+      const clickRippleChecked = rippleSw?.getAttribute('aria-checked');
+      const backdropTab = document.querySelector('[data-testid="inspector-tab-backdrop"]');
       backdropTab?.click();
-      return { vectorCursorChecked: states[0], clickRippleChecked: states[1] };
+      return { vectorCursorChecked, clickRippleChecked };
     })()`);
     assert(
       cursorDefaultCheck.vectorCursorChecked === 'false' && cursorDefaultCheck.clickRippleChecked === 'true',
@@ -1378,17 +1384,18 @@ async function runSuite() {
       const hasThreeOverlays = document.body.innerText.toLowerCase().includes('overlays (3)');
 
       // Switch to Cursor tab -> verify Highlight Cursor Halo & Cursor Spotlight toggles exist & toggle ON!
-      const cursorTab = [...document.querySelectorAll('aside button')].find(b => b.textContent.trim() === 'Cursor');
+      const cursorTab = document.querySelector('[data-testid="inspector-tab-cursor"]');
       cursorTab?.click();
       await new Promise(r => setTimeout(r, 100));
       const hasHaloText = document.body.innerText.includes('Highlight Cursor Halo');
       const hasSpotlightText = document.body.innerText.includes('Cursor Spotlight');
-      const switches = [...document.querySelectorAll('aside button[role="switch"]')];
-      switches[2]?.click(); // Highlight Cursor Halo ON
-      switches[3]?.click(); // Cursor Spotlight ON
+      const haloSw = document.querySelector('button[role="switch"][aria-label="Highlight Cursor Halo"]');
+      const spotSw = document.querySelector('button[role="switch"][aria-label="Cursor Spotlight"]');
+      haloSw?.click();
+      spotSw?.click();
       await new Promise(r => setTimeout(r, 120));
-      const haloChecked = switches[2]?.getAttribute('aria-checked');
-      const spotlightChecked = switches[3]?.getAttribute('aria-checked');
+      const haloChecked = haloSw?.getAttribute('aria-checked');
+      const spotlightChecked = spotSw?.getAttribute('aria-checked');
 
       return { hasThreeOverlays, hasHaloText, hasSpotlightText, haloChecked, spotlightChecked };
     })()`);
@@ -1398,6 +1405,163 @@ async function runSuite() {
       studioToolsRes.hasHaloText && studioToolsRes.hasSpotlightText && studioToolsRes.haloChecked === 'true' && studioToolsRes.spotlightChecked === 'true',
       `Studio Cursor Halo / Spotlight toggles failed: ${JSON.stringify(studioToolsRes)}`,
     );
+  });
+
+  // ---------------------------------------------------------------------------
+  // Test 10: Doc-Style Video Editing, Captions, Glass Loupe, Device Frames, Cmd+K & Target Size
+  // ---------------------------------------------------------------------------
+  await testCase('10. Doc-Style Transcript Cutting, Burn-In Captions, Glass Loupe, MacBook Frame & Cmd+K', async () => {
+    const v4Res = await mainWin.webContents.executeJavaScript(`(async () => {
+      // 1. Open Doc tab & verify interactive demo transcript loaded with fillers + pause
+      document.querySelector('[data-testid="inspector-tab-doc"]').click();
+      await new Promise(r => setTimeout(r, 140));
+      const wordsBefore = document.querySelectorAll('[data-word-id]').length;
+      const clipsBefore = document.querySelectorAll('[data-clip-kind="video"]').length;
+
+      // 2. Click Remove Fillers & Shorten Pauses -> video timeline splits & cuts cleanly!
+      document.querySelector('[data-testid="remove-fillers-btn"]').click();
+      await new Promise(r => setTimeout(r, 100));
+      document.querySelector('[data-testid="shorten-pauses-btn"]').click();
+      await new Promise(r => setTimeout(r, 120));
+      const deletedAfterCuts = document.querySelectorAll('[data-word-deleted="true"]').length;
+      const clipsAfterDocCut = document.querySelectorAll('[data-clip-kind="video"]').length;
+
+      // 3. Toggle Burn-In Captions ON
+      const capSw = document.querySelector('[data-testid="toggle-captions-switch"]');
+      capSw.click();
+      await new Promise(r => setTimeout(r, 120));
+      const captionsOn = capSw.getAttribute('aria-checked') === 'true';
+
+      // 4. Restore all cut transcript words losslessly
+      document.querySelector('[data-testid="restore-transcript-btn"]').click();
+      await new Promise(r => setTimeout(r, 120));
+      const deletedAfterRestore = document.querySelectorAll('[data-word-deleted="true"]').length;
+
+      // 5. Switch to Cursor tab -> activate Glass Magnifying Loupe
+      document.querySelector('[data-testid="inspector-tab-cursor"]').click();
+      await new Promise(r => setTimeout(r, 100));
+      document.querySelector('[data-zoom-mode="loupe"]').click();
+      await new Promise(r => setTimeout(r, 140));
+      const loupeActive = document.querySelector('[data-zoom-mode="loupe"]').className.includes('14f195');
+
+      // 6. Switch to Backdrop tab -> activate MacBook Device Frame
+      document.querySelector('[data-testid="inspector-tab-backdrop"]').click();
+      await new Promise(r => setTimeout(r, 100));
+      document.querySelector('[data-device-frame="macbook"]').click();
+      await new Promise(r => setTimeout(r, 140));
+      const macbookActive = document.querySelector('[data-device-frame="macbook"]').className.includes('ff5e3a');
+
+      // 7. Open Cmd+K Command Palette, filter for "loupe", execute command
+      document.querySelector('[data-testid="open-command-palette-btn"]').click();
+      await new Promise(r => setTimeout(r, 100));
+      const palInput = document.querySelector('[data-testid="command-palette-input"]');
+      const paletteOpened = Boolean(palInput);
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+      setter.call(palInput, 'loupe');
+      palInput.dispatchEvent(new Event('input', { bubbles: true }));
+      await new Promise(r => setTimeout(r, 80));
+      document.querySelector('[data-command-id="toggle-loupe"]')?.click();
+      await new Promise(r => setTimeout(r, 100));
+      const paletteClosedAfterRun = !document.querySelector('[data-testid="command-palette"]');
+
+      // 8. Verify Screenshot Studio launches cleanly from Editor with frame & closes
+      document.querySelector('[data-testid="open-screenshot-studio-btn"]').click();
+      await new Promise(r => setTimeout(r, 140));
+      const shotOpen = Boolean(document.querySelector('[data-testid="screenshot-studio-modal"]'));
+      const copyEnabled = !document.querySelector('[data-testid="screenshot-copy-btn"]').disabled;
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      await new Promise(r => setTimeout(r, 100));
+      const shotClosed = !document.querySelector('[data-testid="screenshot-studio-modal"]');
+
+      // 9. Open Export Modal & verify Target Size (<10 MB GitHub) limiter updates cleanly
+      const exportBtn = [...document.querySelectorAll('button')].find(b => b.textContent.includes('Export MP4'));
+      exportBtn.click();
+      await new Promise(r => setTimeout(r, 120));
+      const target10Btn = document.querySelector('[data-target-size="10"]');
+      target10Btn.click();
+      await new Promise(r => setTimeout(r, 100));
+      const target10Selected = target10Btn.className.includes('14f195');
+      const closeX = [...document.querySelectorAll('button')].find(b => b.querySelector('svg.lucide-x'));
+      closeX?.click();
+      await new Promise(r => setTimeout(r, 100));
+
+      return {
+        wordsBefore,
+        clipsBefore,
+        deletedAfterCuts,
+        clipsAfterDocCut,
+        captionsOn,
+        deletedAfterRestore,
+        loupeActive,
+        macbookActive,
+        paletteOpened,
+        paletteClosedAfterRun,
+        shotOpen,
+        copyEnabled,
+        shotClosed,
+        target10Selected,
+      };
+    })()`);
+
+    assert(v4Res.wordsBefore >= 20, `Demo transcript did not load: ${JSON.stringify(v4Res)}`);
+    assert(v4Res.deletedAfterCuts >= 3 && v4Res.clipsAfterDocCut > v4Res.clipsBefore, `Doc-style filler/pause cut did not split video clips: ${JSON.stringify(v4Res)}`);
+    assert(v4Res.captionsOn && v4Res.deletedAfterRestore === 0, `Captions toggle or lossless restore failed: ${JSON.stringify(v4Res)}`);
+    assert(v4Res.loupeActive && v4Res.macbookActive, `Glass Loupe or MacBook device frame failed: ${JSON.stringify(v4Res)}`);
+    assert(v4Res.paletteOpened && v4Res.paletteClosedAfterRun, `Cmd+K Command Palette round-trip failed: ${JSON.stringify(v4Res)}`);
+    assert(v4Res.shotOpen && v4Res.copyEnabled && v4Res.shotClosed, `Screenshot Studio round-trip failed: ${JSON.stringify(v4Res)}`);
+    assert(v4Res.target10Selected, `Target size <10 MB option failed: ${JSON.stringify(v4Res)}`);
+  });
+
+  // ---------------------------------------------------------------------------
+  // Test 11: Recorder Screenshot Mode, Teleprompter Notes & Present Whiteboard HUD
+  // ---------------------------------------------------------------------------
+  await testCase('11. Recorder Teleprompter Notes, Screenshot Modal & Overlay Present Whiteboard', async () => {
+    // Navigate back to Capture step via WorkflowHeader
+    const recorderRes = await mainWin.webContents.executeJavaScript(`(async () => {
+      const capBtn = [...document.querySelectorAll('header button')].find(b => b.textContent.includes('Capture'));
+      capBtn?.click();
+      await new Promise(r => setTimeout(r, 250));
+      document.querySelector('[data-testid="recorder-teleprompter-btn"]')?.click();
+      await new Promise(r => setTimeout(r, 100));
+      const notesVisible = Boolean(document.querySelector('[data-testid="teleprompter-panel"]'));
+      document.querySelector('[data-testid="recorder-screenshot-btn"]')?.click();
+      await new Promise(r => setTimeout(r, 120));
+      const shotModalOpen = Boolean(document.querySelector('[data-testid="screenshot-studio-modal"]'));
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      return { notesVisible, shotModalOpen };
+    })()`);
+
+    assert(recorderRes.notesVisible && recorderRes.shotModalOpen, `Recorder Teleprompter / Screenshot modal failed: ${JSON.stringify(recorderRes)}`);
+
+    // Verify Present Mode Blank Whiteboard ("Board (2)") in Overlay HUD
+    const hudWin = new BrowserWindow({
+      width: 900,
+      height: 600,
+      show: false,
+      transparent: true,
+      frame: false,
+      webPreferences: {
+        preload: path.join(projectRoot, 'dist-electron/preload.cjs'),
+        contextIsolation: true,
+        nodeIntegration: false,
+        sandbox: false,
+      },
+    });
+    await hudWin.loadFile(path.join(projectRoot, 'dist/index.html'), { hash: 'overlay' });
+    await sleep(300);
+    const boardCheck = await hudWin.webContents.executeJavaScript(`(async () => {
+      const hlBtn = [...document.querySelectorAll('button')].find(b => (b.title || '').includes('Highlighter'));
+      hlBtn?.click();
+      await new Promise(r => setTimeout(r, 120));
+      const boardBtn = [...document.querySelectorAll('button')].find(b => b.textContent.includes('Board (2)'));
+      boardBtn?.click();
+      await new Promise(r => setTimeout(r, 120));
+      const rootDiv = document.querySelector('#root > div');
+      const boardActive = rootDiv?.className.includes('bg-[#0f131d]');
+      return { hasBoardBtn: Boolean(boardBtn), boardActive };
+    })()`);
+    hudWin.destroy();
+    assert(boardCheck.hasBoardBtn && boardCheck.boardActive, `Overlay Present Whiteboard mode failed: ${JSON.stringify(boardCheck)}`);
   });
 
   assert(pageErrors.length === 0, `Uncaught Electron page errors: ${pageErrors.join('; ')}`);

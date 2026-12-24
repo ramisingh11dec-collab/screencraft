@@ -38,6 +38,9 @@ declare const chrome: any;
     type: 'move' | 'click' | 'keydown';
     button?: 'left' | 'right' | 'middle';
     key?: string;
+    keyLabel?: string;
+    modifiers?: { meta?: boolean; ctrl?: boolean; alt?: boolean; shift?: boolean };
+    isShortcut?: boolean;
   }) => {
     if (!recording) return;
     try {
@@ -81,14 +84,64 @@ declare const chrome: any;
     });
   };
 
+  const isPasswordField = (el: EventTarget | null): boolean => {
+    if (!(el instanceof HTMLElement)) return false;
+    if (el instanceof HTMLInputElement) {
+      const t = (el.type || '').toLowerCase();
+      if (t === 'password') return true;
+      const ac = (el.autocomplete || '').toLowerCase();
+      if (ac.includes('password') || ac.includes('one-time-code') || ac.includes('cc-')) {
+        return true;
+      }
+    }
+    return false;
+  };
+
+  const formatDomKeyLabel = (ev: KeyboardEvent): { label: string; isShortcut: boolean } | null => {
+    const rawKey = ev.key;
+    if (!rawKey || ['Shift', 'Control', 'Alt', 'Meta'].includes(rawKey)) return null;
+    const isMac = /Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent);
+    const hasMod = ev.metaKey || ev.ctrlKey || ev.altKey;
+    const specialMap: Record<string, string> = {
+      Enter: '↵',
+      Escape: 'Esc',
+      Backspace: '⌫',
+      Tab: 'Tab',
+      ' ': 'Space',
+    };
+    const base = specialMap[rawKey] ?? (rawKey.length === 1 ? rawKey.toUpperCase() : rawKey);
+    const isActionKey = Boolean(specialMap[rawKey]);
+    const parts: string[] = [];
+    if (ev.ctrlKey) parts.push(isMac ? '⌃' : 'Ctrl');
+    if (ev.altKey) parts.push(isMac ? '⌥' : 'Alt');
+    if (ev.shiftKey && (hasMod || isActionKey)) parts.push(isMac ? '⇧' : 'Shift');
+    if (ev.metaKey) parts.push(isMac ? '⌘' : 'Win');
+    parts.push(base);
+    return {
+      label: isMac ? parts.join('') : parts.join('+'),
+      isShortcut: hasMod || isActionKey,
+    };
+  };
+
   const onKeyDown = (ev: KeyboardEvent) => {
     if (!recording) return;
+    if (isPasswordField(ev.target)) return;
+    const formatted = formatDomKeyLabel(ev);
+    if (!formatted || !formatted.isShortcut) return;
     emit({
       wallMs: Date.now(),
       x: lastX,
       y: lastY,
       type: 'keydown',
       key: ev.code || ev.key,
+      keyLabel: formatted.label,
+      modifiers: {
+        meta: ev.metaKey,
+        ctrl: ev.ctrlKey,
+        alt: ev.altKey,
+        shift: ev.shiftKey,
+      },
+      isShortcut: formatted.isShortcut,
     });
   };
 
