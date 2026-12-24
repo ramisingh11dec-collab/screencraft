@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Launch Zero-Install Web Studio
+    url: https://toolcraft-labs.github.io/screencraft/
+    about: Try ScreenCraft directly in Chrome or Edge without installing anything.
+  - name: Discussions & Showcases
+    url: https://github.com/toolcraft-labs/screencraft/discussions
+    about: Ask questions, share demos created with ScreenCraft, or discuss ideas.

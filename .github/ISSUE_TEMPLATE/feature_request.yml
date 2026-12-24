@@ -1,0 +1,19 @@
+name: Feature Request
+description: Propose a new workflow, export option, annotation tool, or integration for ScreenCraft
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or Workflow Goal
+      description: Describe what you are trying to record, edit, or automate.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed Solution
+      description: How should this feel across Desktop, Web Studio, Extension, or MCP?
+    validations:
+      required: true

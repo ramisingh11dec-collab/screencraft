@@ -1,0 +1,38 @@
+name: Bug Report
+description: Report a reproducible issue in ScreenCraft Desktop, Web Studio, Extension, or MCP CLI
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: dropdown
+    id: surface
+    attributes:
+      label: Platform / Surface
+      options:
+        - macOS Desktop (Apple Silicon)
+        - macOS Desktop (Intel)
+        - Windows Desktop
+        - Linux Desktop (AppImage)
+        - Chrome / Edge Extension (MV3)
+        - Browser Web Studio
+        - MCP Server / CLI
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: ScreenCraft Version
+      placeholder: e.g. v0.5.0
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Clear summary of the unexpected behavior and steps to reproduce.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+      description: What did you expect to happen instead?

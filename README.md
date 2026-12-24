@@ -2,17 +2,37 @@
 
 # ScreenCraft
 
-**Craft cinema-grade product demos, tutorials, and visual walkthroughs — locally, on every platform.**
+**Local-first auto-zoom screen recorder, script-cut video editor, VoiceFlow dictation & live annotation studio — for every OS and browser.**
 
-[![Try ScreenCraft in Browser](https://img.shields.io/badge/Launch_Web_Studio-ff5e3a?style=for-the-badge&logo=googlechrome&logoColor=white)](https://toolcraft-labs.github.io/screencraft/)
-[![Download Desktop App](https://img.shields.io/badge/Download_Desktop-111319?style=for-the-badge&logo=github&logoColor=white)](https://github.com/toolcraft-labs/screencraft/releases/latest)
-[![MIT License](https://img.shields.io/badge/License-MIT-14f195?style=for-the-badge)](./LICENSE)
+[![Launch Web Studio](https://img.shields.io/badge/Launch_Web_Studio-ff5e3a?style=for-the-badge&logo=googlechrome&logoColor=white)](https://toolcraft-labs.github.io/screencraft/)
+[![Download Desktop](https://img.shields.io/badge/Download_Desktop-111319?style=for-the-badge&logo=github&logoColor=white)](https://github.com/toolcraft-labs/screencraft/releases/latest)
+[![MCP Server Ready](https://img.shields.io/badge/MCP_Server-14f195?style=for-the-badge&logo=modelcontextprotocol&logoColor=0b0c10)](#7-built-for-ai-coding-agents-mcp-server--cli)
 
-[![ScreenCraft Auto-Zoom Studio & Live Annotation Suite](./docs/demo.gif)](https://toolcraft-labs.github.io/screencraft/)
+[![Latest Release](https://img.shields.io/github/v/release/toolcraft-labs/screencraft?style=flat-square&color=ff5e3a&label=release)](https://github.com/toolcraft-labs/screencraft/releases/latest)
+[![CI Status](https://img.shields.io/github/actions/workflow/status/toolcraft-labs/screencraft/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/toolcraft-labs/screencraft/actions/workflows/ci.yml)
+[![GitHub Stars](https://img.shields.io/github/stars/toolcraft-labs/screencraft?style=flat-square&color=fbbf24)](https://github.com/toolcraft-labs/screencraft/stargazers)
+[![MIT License](https://img.shields.io/badge/license-MIT-14f195?style=flat-square)](./LICENSE)
+[![Platforms](https://img.shields.io/badge/platforms-macOS_%7C_Windows_%7C_Linux_%7C_Web_%7C_Chrome_%2F_Edge-1c1f29?style=flat-square)](#where-screencraft-runs)
 
-**[Launch Browser Studio](https://toolcraft-labs.github.io/screencraft/)** · **[Desktop Releases (macOS · Windows · Linux)](https://github.com/toolcraft-labs/screencraft/releases/latest)** · **[Chrome / Edge Extension (v0.5.0)](https://github.com/toolcraft-labs/screencraft/releases/latest)** · **[Full 1080p60 Demo MP4](https://github.com/toolcraft-labs/screencraft/releases/download/v0.3.0/ScreenCraft-Launch-Demo-1080p60.mp4)** · **[Changelog](./CHANGELOG.md)**
+<br/>
+
+[![ScreenCraft v0.5 Auto-Zoom, Script Cut Editor, Focus Lens & VoiceFlow Studio](./docs/demo.gif)](https://toolcraft-labs.github.io/screencraft/)
+
+**[Launch Browser Studio](https://toolcraft-labs.github.io/screencraft/)** · **[Desktop Releases (macOS · Windows · Linux)](https://github.com/toolcraft-labs/screencraft/releases/latest)** · **[Chrome / Edge Extension (v0.5.0)](https://github.com/toolcraft-labs/screencraft/releases/download/v0.5.0/ScreenCraft-Chrome-Edge-Extension-v0.5.0.zip)** · **[Full 1080p60 Demo MP4](https://github.com/toolcraft-labs/screencraft/releases/download/v0.5.0/ScreenCraft-Launch-Demo-1080p60.mp4)** · **[Changelog](./CHANGELOG.md)**
 
 </div>
+
+---
+
+## At a Glance
+
+| Pillar | What ScreenCraft Delivers |
+| --- | --- |
+| **Zero Lock-In** | **MIT open source** across **macOS (Apple Silicon & Intel)**, **Windows**, **Linux**, **zero-install Browser Studio**, and **Chrome/Edge MV3 Extension** |
+| **VoiceFlow & Script Cut** | Speak prompts/scripts anywhere (`⌘⇧D` / extension pill), repair brand jargon via **Custom Glossary**, and cut video clips directly from your transcript |
+| **Cinema Motion** | 60 Hz click & dwell **Auto-Zoom**, floating **Optical Focus Lens**, password-safe **Keystroke Keycaps**, **29 GPU wallpapers**, and **MacBook / App / iPhone / iPad** bezels |
+| **Live Stage & Privacy** | Live Highlighter, Pen, Laser, Arrow, Box, Circle, Text, **scroll-tracking DOM Privacy Blur**, **Live / Board** desktop stage, and **`⌘⇧6` Screenshot Markup** |
+| **Hardware Export & MCP** | Local **4K 60 FPS H.264 MP4**, **VP9 WebM**, and **Animated GIF** via WebCodecs + Mediabunny, **`<10 MB` / `<20 MB`** size budgeting, **-14 LUFS Voice Mastering**, and a **stdio MCP Server & CLI** |
 
 ---
 
