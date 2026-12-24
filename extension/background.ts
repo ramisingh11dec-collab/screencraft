@@ -427,6 +427,27 @@ chrome.runtime.onMessage.addListener((msg: any, sender: any, sendResponse: (res?
     return false;
   }
 
+  if (msg.type === 'SC_START_VOICEFLOW') {
+    void (async () => {
+      if (typeof msg.targetTabId === 'number') {
+        try {
+          await chrome.scripting.executeScript({
+            target: { tabId: msg.targetTabId },
+            files: ['content-voice-dictate.js'],
+          });
+          sendResponse({ ok: true });
+          return;
+        } catch {
+          // Fall through to opening VoiceFlow Studio tab
+        }
+      }
+      const studioUrl = chrome.runtime.getURL('index.html?mode=voiceflow&source=extension');
+      await chrome.tabs.create({ url: studioUrl, active: true });
+      sendResponse({ ok: true });
+    })();
+    return true;
+  }
+
   if (msg.type === 'SC_CAPTURE_SCREENSHOT') {
     void (async () => {
       try {

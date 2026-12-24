@@ -120,6 +120,7 @@ async function initPopup(): Promise<void> {
   const micSelect = document.getElementById('mic-select') as HTMLSelectElement;
   const camSelect = document.getElementById('cam-select') as HTMLSelectElement;
   const btnStart = document.getElementById('btn-start') as HTMLButtonElement;
+  const btnVoice = document.getElementById('btn-voice') as HTMLButtonElement | null;
   const btnScreenshot = document.getElementById('btn-screenshot') as HTMLButtonElement | null;
   const btnStudio = document.getElementById('btn-studio') as HTMLButtonElement;
   const errorBox = document.getElementById('error-box')!;
@@ -324,6 +325,16 @@ async function initPopup(): Promise<void> {
       syncUi();
       showError(err instanceof Error ? err.message : 'Unable to start tab recording.');
     }
+  });
+
+  btnVoice?.addEventListener('click', () => {
+    chrome.runtime.sendMessage(
+      {
+        type: 'SC_START_VOICEFLOW',
+        targetTabId: canCaptureTab ? activeTab?.id : undefined,
+      },
+      () => window.close(),
+    );
   });
 
   btnScreenshot?.addEventListener('click', () => {

@@ -9,7 +9,7 @@ Use the exact copy, URLs, and assets below to publish **ScreenCraft** to BOTH st
 ## 1. Upload Package & Visual Assets
 
 - **Extension ZIP (same file for Chrome & Edge):**
-  `release/ScreenCraft-Chrome-Edge-Extension-v0.4.0.zip`
+  `release/ScreenCraft-Chrome-Edge-Extension-v0.5.0.zip`
 - **Screenshots (`1280×800`, upload all 4):**
   - `release/store-assets/screenshot-1-autozoom.png`
   - `release/store-assets/screenshot-4-overlay.png`
@@ -45,7 +45,8 @@ ScreenCraft combines an in-page floating recording toolkit with an auto-zoom & m
 
 KEY FEATURES
 • 1-Click Tab, Screen, Camera & Instant Screenshot Markup: Record your current tab in 1 click with an on-page 3-2-1 countdown and a draggable frosted-glass control dock (Pause, Resume, Restart, Discard, Finish, Mic Mute, Push-to-Talk via Alt, and Auto-Hide), or capture a styled screenshot with arrows, blur, and Studio wallpapers straight to clipboard.
-• Script Cut Editor & Synchronized Captions: Edit recordings directly from your transcript — trim filler words, tighten pauses, burn in animated word-highlight captions, and export cut-aligned SRT/VTT subtitles locally.
+• VoiceFlow In-Page Dictation & Custom Vocabulary Glossary: Speak prompts, replies, and scripts straight into any webpage text field via a floating non-intrusive mic pill — automatically strips spoken fillers ("um", "uh"), repairs technical & brand jargon from your Custom Glossary, and keeps a clipboard safety copy.
+• Script Cut Editor & Synchronized Captions: Record with Live Captions or transcribe locally, trim filler words and pauses directly from your script, fix brand names in 1 click with your Glossary, burn in animated word-highlight captions, and export cut-aligned SRT/VTT subtitles locally.
 • Live Highlighting, Drawing & Text Callouts: Annotate live webpages while recording using Highlighter, Pen, Auto-Fade Laser Pointer, Arrow, Box, Circle/Oval, Text Callouts, and Eraser in 6 colors & 3 stroke sizes with Undo, Redo & Clear — plus non-destructive canvas annotations right inside the Studio Editor.
 • 1-Click Live Privacy Blur: Hover and click any sensitive element on a webpage (emails, API keys, billing numbers, names) to blur it live while scrolling — automatically restored when recording stops. Also add permanent blur boxes in the Studio Editor.
 • Auto-Zoom, Optical Focus Lens, Keystroke Keycaps & Cursor FX: Captures clicks & shortcuts at 60 Hz (strictly ignoring password fields) to generate smooth 2.0× zoom glides or floating Focus Lens magnification, floating keycap badges, Click Ripples, Liquid Swell, Highlight Halo, and Focus Spotlight.

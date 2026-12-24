@@ -91,6 +91,14 @@ async function main() {
       outfile: path.join(extOutDir, 'content-telemetry.js'),
     }),
     build({
+      entryPoints: [path.join(extSrcDir, 'content-voice-dictate.ts')],
+      bundle: true,
+      format: 'iife',
+      target: 'chrome120',
+      minify: true,
+      outfile: path.join(extOutDir, 'content-voice-dictate.js'),
+    }),
+    build({
       entryPoints: [path.join(extSrcDir, 'popup.ts')],
       bundle: true,
       format: 'iife',
@@ -134,6 +142,7 @@ async function main() {
     'background.js',
     'content-studio-overlay.js',
     'content-telemetry.js',
+    'content-voice-dictate.js',
     'icons/icon-16.png',
     'icons/icon-48.png',
     'icons/icon-128.png',

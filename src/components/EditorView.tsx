@@ -12,6 +12,7 @@ import {
   Gauge,
   Highlighter,
   Layers,
+  Mic,
   MousePointer2,
   Pause,
   Pencil,
@@ -50,6 +51,7 @@ import { ExportModal } from './ExportModal';
 import { InspectorPanel } from './InspectorPanel';
 import { ScreenshotStudio } from './ScreenshotStudio';
 import { Timeline } from './Timeline';
+import { VoiceFlowStudio } from './VoiceFlowStudio';
 import { WorkflowHeader } from './WorkflowHeader';
 
 const PLAYBACK_SPEEDS = [0.5, 1, 1.25, 1.5, 2];
@@ -96,6 +98,7 @@ export const EditorView: React.FC = () => {
   const [showExport, setShowExport] = useState(false);
   const [showPalette, setShowPalette] = useState(false);
   const [showScreenshot, setShowScreenshot] = useState(false);
+  const [showVoiceFlow, setShowVoiceFlow] = useState(false);
   const [screenshotSeed, setScreenshotSeed] = useState<string | null>(null);
   const [aimMode, setAimMode] = useState(false);
   const [isAimDragging, setIsAimDragging] = useState(false);
@@ -991,6 +994,14 @@ export const EditorView: React.FC = () => {
       },
     },
     {
+      id: 'open-voiceflow',
+      category: 'Voice',
+      label: 'Open VoiceFlow Dictation & Custom Glossary',
+      shortcut: '⌘⇧D',
+      keywords: 'dictate voice prompt speech glossary',
+      run: () => setShowVoiceFlow(true),
+    },
+    {
       id: 'screenshot-frame',
       category: 'Capture',
       label: 'Open Current Frame in Screenshot Markup Studio',
@@ -1160,6 +1171,15 @@ export const EditorView: React.FC = () => {
               className="flex items-center gap-1 rounded-full border border-white/10 bg-white/5 px-2.5 py-1.5 text-[11px] font-semibold text-zinc-300 transition active:scale-95 hover:bg-white/10 hover:text-white"
             >
               <Command className="h-3 w-3 text-[#ff8c1a]" />K
+            </button>
+
+            <button
+              data-testid="open-voiceflow-btn"
+              onClick={() => setShowVoiceFlow(true)}
+              title="VoiceFlow Dictation & Custom Glossary (Cmd+Shift+D)"
+              className="rounded-full border border-white/10 bg-white/5 p-1.5 text-zinc-300 transition active:scale-90 hover:bg-white/10 hover:text-white"
+            >
+              <Mic className="h-3.5 w-3.5 text-[#ff7b54]" />
             </button>
 
             <button
@@ -1547,6 +1567,13 @@ export const EditorView: React.FC = () => {
         <ScreenshotStudio
           initialImageDataUrl={screenshotSeed}
           onClose={() => setShowScreenshot(false)}
+          onNotify={showToast}
+        />
+      )}
+
+      {showVoiceFlow && (
+        <VoiceFlowStudio
+          onClose={() => setShowVoiceFlow(false)}
           onNotify={showToast}
         />
       )}

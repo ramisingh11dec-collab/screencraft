@@ -3,6 +3,7 @@
  * ScreenCraft CLI (`node mcp/cli.mjs <command> ...`)
  */
 import {
+  applyGlossaryToBundle,
   applyStudioLook,
   autoZoomBundle,
   editTranscriptCuts,
@@ -25,13 +26,14 @@ function hasFlag(name) {
 
 try {
   if (!cmd || cmd === '--help' || cmd === '-h') {
-    console.log(`ScreenCraft CLI v0.4.0
+    console.log(`ScreenCraft CLI v0.5.0
 
 Usage:
   node mcp/cli.mjs list [--dir <path>]
   node mcp/cli.mjs inspect <bundle.json>
   node mcp/cli.mjs auto-zoom <bundle.json> [--scale 2.0]
   node mcp/cli.mjs cut-doc <bundle.json> [--fillers] [--pauses]
+  node mcp/cli.mjs glossary <bundle.json> --terms ScreenCraft,WebCodecs,TypeScript
   node mcp/cli.mjs subtitles <bundle.json> [--format srt|vtt] [--out <file>]
   node mcp/cli.mjs look <bundle.json> [--backdrop solar-ember] [--frame macbook] [--aspect 9:16] [--zoom loupe]`);
     process.exit(0);
@@ -55,6 +57,12 @@ Usage:
         2,
       ),
     );
+  } else if (cmd === 'glossary') {
+    const terms = (parseFlag('terms', '') || '')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    console.log(JSON.stringify(applyGlossaryToBundle(target, terms), null, 2));
   } else if (cmd === 'subtitles') {
     const res = exportSubtitlesFromBundle(target, parseFlag('format', 'srt'), parseFlag('out', null));
     console.log(res.outputPath ? JSON.stringify(res, null, 2) : res.content);

@@ -1,5 +1,6 @@
 import React, { useMemo, useRef, useState } from 'react';
 import {
+  BookMarked,
   Captions,
   Download,
   FileText,
@@ -21,6 +22,10 @@ import {
   parseSrtOrVttToWords,
   transcribeMediaLocally,
 } from '@/engine/transcriptEngine';
+import {
+  applyGlossaryToTranscriptWords,
+  loadVoiceFlowSettings,
+} from '@/engine/voiceFlowEngine';
 import { useEditorStore } from '@/store/useEditorStore';
 
 interface TranscriptPanelProps {
@@ -232,18 +237,18 @@ export const TranscriptPanel: React.FC<TranscriptPanelProps> = ({ onNotify }) =>
         </button>
       </div>
 
-      {/* 1-Click Doc Cleanup Bar (Remove Fillers & Shorten Pauses) */}
+      {/* 1-Click Script Cleanup Bar (Trim Fillers, Tighten Pauses & Apply Custom Glossary) */}
       {transcript.length > 0 && (
         <div className="space-y-1.5">
-          <div className="grid grid-cols-2 gap-1.5">
+          <div className="grid grid-cols-3 gap-1">
             <button
               data-testid="remove-fillers-btn"
               disabled={fillerCount === 0}
               onClick={() => {
                 const n = removeAllFillerWords();
-                if (n > 0) onNotify?.(`Removed ${n} filler word${n === 1 ? '' : 's'} & cut video`);
+                if (n > 0) onNotify?.(`Trimmed ${n} filler word${n === 1 ? '' : 's'} & cut video`);
               }}
-              className="flex items-center justify-center gap-1 rounded-xl border border-amber-400/35 bg-amber-400/12 px-2 py-1.5 text-[10px] font-bold text-amber-200 transition active:scale-95 hover:bg-amber-400/20 disabled:opacity-35"
+              className="flex items-center justify-center gap-1 rounded-xl border border-amber-400/35 bg-amber-400/12 px-1.5 py-1.5 text-[10px] font-bold text-amber-200 transition active:scale-95 hover:bg-amber-400/20 disabled:opacity-35"
             >
               <Scissors className="h-3 w-3" />
               Fillers ({fillerCount})
@@ -254,12 +259,31 @@ export const TranscriptPanel: React.FC<TranscriptPanelProps> = ({ onNotify }) =>
               disabled={pauseCount === 0}
               onClick={() => {
                 const n = shortenAllLongPauses();
-                if (n > 0) onNotify?.(`Shortened ${n} long pause${n === 1 ? '' : 's'}`);
+                if (n > 0) onNotify?.(`Tightened ${n} long pause${n === 1 ? '' : 's'}`);
               }}
-              className="flex items-center justify-center gap-1 rounded-xl border border-sky-400/35 bg-sky-500/12 px-2 py-1.5 text-[10px] font-bold text-sky-200 transition active:scale-95 hover:bg-sky-500/20 disabled:opacity-35"
+              className="flex items-center justify-center gap-1 rounded-xl border border-sky-400/35 bg-sky-500/12 px-1.5 py-1.5 text-[10px] font-bold text-sky-200 transition active:scale-95 hover:bg-sky-500/20 disabled:opacity-35"
             >
               <Scissors className="h-3 w-3" />
               Pauses ({pauseCount})
+            </button>
+
+            <button
+              data-testid="apply-glossary-btn"
+              onClick={() => {
+                const glossary = loadVoiceFlowSettings().glossary;
+                const { words, fixCount } = applyGlossaryToTranscriptWords(transcript, glossary);
+                if (fixCount > 0) {
+                  setTranscript(words);
+                  onNotify?.(`Applied Custom Glossary (${fixCount} spelling fix${fixCount === 1 ? '' : 'es'})`);
+                } else {
+                  onNotify?.('All glossary terms already spelled cleanly');
+                }
+              }}
+              title="Repair brand, framework & technical names across captions using your Custom Glossary"
+              className="flex items-center justify-center gap-1 rounded-xl border border-[#14f195]/35 bg-[#14f195]/12 px-1.5 py-1.5 text-[10px] font-bold text-[#a7f3d0] transition active:scale-95 hover:bg-[#14f195]/22"
+            >
+              <BookMarked className="h-3 w-3" />
+              Glossary
             </button>
           </div>
 

@@ -10,7 +10,7 @@
 
 [![ScreenCraft Auto-Zoom Studio & Live Annotation Suite](./docs/demo.gif)](https://toolcraft-labs.github.io/screencraft/)
 
-**[Launch Browser Studio](https://toolcraft-labs.github.io/screencraft/)** · **[Desktop Releases (macOS · Windows · Linux)](https://github.com/toolcraft-labs/screencraft/releases/latest)** · **[Chrome / Edge Extension (v0.4.0)](https://github.com/toolcraft-labs/screencraft/releases/latest)** · **[Full 1080p60 Demo MP4](https://github.com/toolcraft-labs/screencraft/releases/download/v0.3.0/ScreenCraft-Launch-Demo-1080p60.mp4)** · **[Changelog](./CHANGELOG.md)**
+**[Launch Browser Studio](https://toolcraft-labs.github.io/screencraft/)** · **[Desktop Releases (macOS · Windows · Linux)](https://github.com/toolcraft-labs/screencraft/releases/latest)** · **[Chrome / Edge Extension (v0.5.0)](https://github.com/toolcraft-labs/screencraft/releases/latest)** · **[Full 1080p60 Demo MP4](https://github.com/toolcraft-labs/screencraft/releases/download/v0.3.0/ScreenCraft-Launch-Demo-1080p60.mp4)** · **[Changelog](./CHANGELOG.md)**
 
 </div>
 
@@ -24,45 +24,52 @@ Unlike OS-locked tools that restrict you to one machine, the exact same ScreenCr
 
 ---
 
-## Studio Capabilities (`v0.4.0`)
+## Studio Capabilities (`v0.5.0`)
 
-### 1. Text-Driven Script Cut Editor & Burn-In Captions
+### 1. VoiceFlow Dictation, Custom Vocabulary Glossary & Live Narration Captions
+- **Speak prompts, scripts & notes anywhere (`⌘⇧D` Desktop / 1-click Extension pill):** Open VoiceFlow to dictate long AI prompts, PR descriptions, emails, or speaker notes using a reactive 9-bar audio pill with multi-language support — text is cleaned and copied/inserted right into your active input field (ChatGPT, Claude, GitHub, Gmail, Slack, VS Code) while keeping the mic closed whenever idle.
+- **Custom Vocabulary & Brand Glossary:** Save product names, APIs, frameworks, and teammate names once (`ScreenCraft`, `WebCodecs`, `Mediabunny`, `TypeScript`, etc.) — ScreenCraft's phonetic and compound rewriter automatically repairs split/misheard jargon across **both VoiceFlow Dictation and Studio Video Captions**.
+- **Live Captions during screen recording:** Flip **Live Captions On** in the Recorder dock to transcribe your narration in real time with timestamps and glossary repair — the moment you hit Stop, the **Script Cut Editor** is already populated with zero wait.
+- **Local-only productivity insights:** Track words spoken, time saved vs. 40 WPM typing, speaking pace (WPM), active streak, fillers stripped, glossary fixes, a 12-week heatmap, and recent dictation history — stored strictly on-device.
+
+### 2. Text-Driven Script Cut Editor & Burn-In Captions
 - **Trim video straight from your script:** Click any spoken word to jump the playhead, Shift+Click phrases and hit `Delete` to slice out unwanted takes, double-click any word to fix spelling, and restore edits losslessly at any time.
 - **Instant cadence cleanup:** Strip filler words (`um`, `uh`, `like`) and tighten dead air (`>650 ms` pauses) in a single click via on-device Web Audio analysis.
 - **Single-clock subtitle sync:** Every zoom, keycap, and caption tracks original source time through one unified timeline map — exported **`.SRT`** and **`.VTT`** files remain frame-accurate even after cuts, clip reordering, speed ramps, and inserted title slides.
 - **Animated burn-in typography:** Choose **Word Highlight** or **Line Fade** captions across `Pill`, `Bold`, and `Minimal` styles with customizable accent colors and placement.
 
-### 2. Motion Choreography: 60 Hz Auto-Zoom, Focus Lens & Keycaps
+### 3. Motion Choreography: 60 Hz Auto-Zoom, Focus Lens & Keycaps
 - **Click & dwell camera glides:** Records pointer coordinates at 60 Hz (`uiohook-napi` on desktop, DOM telemetry in Chrome/Edge) and automatically builds smooth cubic-eased zoom sequences with edge clamping so black borders never appear.
 - **Optical Focus Lens:** Switch between full-canvas **Camera Zoom**, a floating circular **Focus Lens** magnifier (keeps the full layout calm while enlarging dense UI text), or **Hybrid** mode.
 - **On-screen shortcut keycaps:** Renders crisp floating key badges (`⌘K`, `⌘↵`, `Ctrl+C`) captured from live shortcuts while automatically ignoring password and auth fields.
 - **Tactile cursor polish:** Spring-smoothed pointer motion, **Click Liquid Swell**, **Radial Click Ripples**, **Cursor Highlight Halo**, **Focus Spotlight**, **Motion Blur**, and optional synthesized mechanical **Click Sound FX**.
 
-### 3. Live Canvas Annotations, 1-Click Privacy Blur & Chalkboard Stage
+### 4. Live Canvas Annotations, 1-Click Privacy Blur & Chalkboard Stage
 - **Annotate while you record (Extension & Desktop) or non-destructively in Studio:** Highlighter, Freehand Pen, Auto-Fade Laser, Arrow, Box, Circle, inline Text Callouts, and Eraser across 6 colors and 3 stroke weights with full Undo/Redo.
 - **Scroll-locked DOM Privacy Blur:** In Chrome/Edge, click any sensitive webpage element (API keys, billing details, customer emails) to mask it live as you scroll — restored automatically when capture ends. Add permanent zoom-locked blur regions in Studio too.
 - **Dual-backdrop Desktop Stage:** Flip the floating Desktop HUD between **`Live (1)`** (draw over active apps) and **`Board (2)`** (clean dark chalkboard with its own independent undo history) during calls or walkthroughs, alongside a capture-hidden **Speaker Notes** prompter.
 
-### 4. Visual Staging: 29 Wallpapers, Device Bezels & Magnetic Multi-Clip Timeline
+### 5. Visual Staging: 29 Wallpapers, Device Bezels & Magnetic Multi-Clip Timeline
 - **29 procedural GPU-crisp wallpapers** organized into 6 collections (`Solar`, `Aurora`, `Midnight`, `Neon`, `Pastel`, `Studio`), plus **custom image uploads** with Gaussian blur and portable **`.screencraft-preset.json`** look sharing.
 - **Vector hardware frames:** Snap any recording into clean **MacBook**, **App/Browser**, **iPhone**, or **iPad** bezels with dynamic shadows and specular glass borders.
 - **Smart vertical/square framing:** Export **`16:9`**, **`9:16`**, **`1:1`**, **`4:5`**, or **`4:3`** from one recording — narrow layouts automatically pan to keep your cursor centered.
 - **Magnetic multi-clip timeline:** Visual clip filmstrip thumbnails, Split (`S`/`C`), Duplicate, drag-and-drop reorder, trim handles, per-clip speed (`0.25×`–`8×`) & gain (`0%`–`200%`), external MP4/WebM/MOV clip appending, Framed Studio Slides, and **`⌘K` Command Palette**.
 
-### 5. Local Voice Mastering, Screenshot Markup & Size-Budget Exports
+### 6. Local Voice Mastering, Screenshot Markup & Size-Budget Exports
 - **Studio audio mastering:** Local Web Audio cleanup chain (85 Hz rumble filter, soft noise gate, sibilance de-esser, `-14 LUFS` leveler + brickwall limiter), **Punch-In Voiceover** recording with automatic audio ducking, **Looping Background Music**, and animated **Webcam Layouts** (`PiP`, `Split`, `Full`, `Hidden`).
 - **Instant Screenshot & Markup Studio (`⌘⇧6` Desktop / 1-click Extension):** Capture, open, or paste (`⌘V`) any screenshot, add arrows/boxes/highlights/text/blur over a Studio wallpaper, then **`⌘C` Copy PNG** or **`⌘S` Save PNG**.
 - **Hardware-accelerated local export:** WebCodecs + Mediabunny pipeline outputting up to **4K 60 FPS H.264 MP4**, **VP9 WebM**, or client-side **Animated GIF** (`gifenc`) — with **File Size Target** budgeting (`< 10 MB` for GitHub/Discord, `< 20 MB` for Slack) and crash-safe IndexedDB chunk recovery.
 
-### 6. Built for AI Coding Agents (MCP Server & CLI)
-Automate demo inspection, click auto-zoom, filler/pause script cutting, subtitle export, and studio styling straight from Claude Code, Cursor, Codex, Antigravity, or CI scripts:
+### 7. Built for AI Coding Agents (MCP Server & CLI)
+Automate demo inspection, click auto-zoom, filler/pause script cutting, Custom Glossary spelling repair, subtitle export, and studio styling straight from Claude Code, Cursor, Codex, Antigravity, or CI scripts:
 
 ```bash
 # Inspect any exported ScreenCraft project bundle
 node mcp/cli.mjs inspect demo-bundle.json
 
-# Strip fillers & pauses and emit cut-aligned subtitles
+# Strip fillers & pauses, repair technical brand names, and emit cut-aligned subtitles
 node mcp/cli.mjs cut-doc demo-bundle.json --fillers --pauses
+node mcp/cli.mjs glossary demo-bundle.json --terms ScreenCraft,WebCodecs,Mediabunny
 node mcp/cli.mjs subtitles demo-bundle.json --format srt --out demo.srt
 
 # Apply MacBook bezel + Focus Lens + vertical framing
@@ -97,6 +104,7 @@ Community desktop binaries are open-source and ad-hoc signed:
 | --- | --- | --- |
 | **Global (Desktop)** | `⌘⇧2` / `Ctrl+Shift+2` | Focus ScreenCraft Studio |
 | **Global (Desktop)** | `⌘⇧6` / `Ctrl+Shift+6` | Capture Desktop Screenshot & Markup |
+| **Global (Desktop)** | `⌘⇧D` / `Ctrl+Shift+D` | Open VoiceFlow Dictation & Glossary |
 | **Studio Editor** | `⌘K` / `Ctrl+K` | Open Command Palette |
 | **Studio Editor** | `Space` | Play / Pause 60 FPS Preview |
 | **Studio Editor** | `S` or `C` | Split Clip at Playhead |
@@ -121,7 +129,7 @@ npm run dev
 # Or run Web Studio alone in your browser
 npx vite
 
-# Run TypeScript check, 20 Vitest unit/MCP tests, and 11 Electron E2E tests
+# Run TypeScript check, 26 Vitest unit/MCP tests, and 12 Electron E2E tests
 npm run typecheck
 npm test
 npm run test:e2e

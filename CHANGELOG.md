@@ -3,6 +3,21 @@
 All notable changes to **ScreenCraft** are documented in this file.
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [0.5.0] — 2026-12-24
+
+### Added
+- **VoiceFlow Dictation Studio, Custom Vocabulary Glossary & Local Insights:**
+  - Dedicated **VoiceFlow** modal (`⌘⇧D` Desktop global shortcut, Recorder/Editor button, `⌘K` Command Palette) with a 9-bar reactive audio visualizer, continuous multi-language speech dictation, punctuation-safe filler word cleanup, auto-copy to clipboard, and 1-click **Send to Speaker Notes**.
+  - **Custom Vocabulary & Brand Glossary** (`voiceFlowEngine.ts`): repairs split compound terms (`"screen craft"` → `ScreenCraft`, `"web codecs"` → `WebCodecs`), casing, and phonetic near-misses across **both VoiceFlow Dictation and Studio Video Captions (`Glossary` button in the `Script` tab)**.
+  - **Live Narration-to-Script (`Live Captions On` toggle in Recorder):** transcribes narration live while recording video with timeline timestamps + Custom Glossary applied automatically so the **Script Cut Editor** is populated immediately upon Stop.
+  - **Local-Only VoiceFlow Insights:** tracks words spoken, estimated time saved vs. 40 WPM typing, speaking pace (WPM), active daily streak, fillers cleaned, glossary fixes, 12-week contribution heatmap, and recent 25-item dictation history (100% on-device).
+- **Chrome/Edge Extension In-Page VoiceFlow Pill (`content-voice-dictate.ts`):**
+  - 1-click **VoiceFlow** button in the extension popup injects a non-focus-stealing Shadow-DOM floating mic pill on any webpage, cleans fillers + Custom Glossary, adapts spacing to cursor context, and inserts text directly into `<textarea>`, `<input>`, or `contenteditable` fields (with clipboard fail-safe).
+- **MCP Server & CLI `apply_glossary` Tool:**
+  - Added `apply_glossary` JSON-RPC tool and `node mcp/cli.mjs glossary <bundle.json> --terms ...` command for AI coding agent caption cleanup workflows.
+
+---
+
 ## [0.4.0] — 2026-12-24
 
 ### Added

@@ -781,6 +781,15 @@ function registerIpcHandlers(): void {
     }
   });
 
+  ipcMain.handle('clipboard:copy-text', (_event, text: string) => {
+    try {
+      clipboard.writeText(String(text ?? ''));
+      return true;
+    } catch {
+      return false;
+    }
+  });
+
   ipcMain.handle(
     'screenshot:save-png',
     async (_event, defaultFilename: string, pngDataUrl: string) => {
@@ -841,6 +850,14 @@ function createSystemTray(): void {
           mainWindow?.webContents.send('global:action', 'screenshot');
         },
       },
+      {
+        label: 'VoiceFlow Quick Dictation',
+        accelerator: 'CommandOrControl+Shift+D',
+        click: () => {
+          focusOrCreateMainWindow();
+          mainWindow?.webContents.send('global:action', 'voiceflow');
+        },
+      },
       { type: 'separator' },
       {
         label: 'Quit ScreenCraft',
@@ -878,6 +895,10 @@ if (!hasSingleInstanceLock) {
       globalShortcut.register('CommandOrControl+Shift+6', () => {
         focusOrCreateMainWindow();
         mainWindow?.webContents.send('global:action', 'screenshot');
+      });
+      globalShortcut.register('CommandOrControl+Shift+D', () => {
+        focusOrCreateMainWindow();
+        mainWindow?.webContents.send('global:action', 'voiceflow');
       });
     } catch {
       // Shortcut already claimed by another app

@@ -307,3 +307,72 @@ export function applyStudioLook(bundlePath, patch = {}) {
   writeBundle(abs, data);
   return { path: abs, style: data.style };
 }
+
+export function applyGlossaryToBundle(bundlePath, glossaryTerms = []) {
+  const { abs, data } = readBundle(bundlePath);
+  const terms = Array.from(
+    new Set(
+      (glossaryTerms || [])
+        .map((t) => String(t).trim())
+        .filter((t) => t.length >= 2),
+    ),
+  );
+  const words = data.transcript ?? [];
+  let fixCount = 0;
+
+  if (terms.length > 0 && words.length > 0) {
+    const compoundMap = new Map();
+    const flatJoinedMap = new Map();
+    for (const term of terms) {
+      const parts = term
+        .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+        .replace(/[_-]+/g, ' ')
+        .split(/\s+/)
+        .filter(Boolean);
+      if (parts.length === 2) {
+        compoundMap.set(`${parts[0].toLowerCase()} ${parts[1].toLowerCase()}`, term);
+      }
+      if (!term.includes(' ') && term.length >= 6) {
+        flatJoinedMap.set(term.toLowerCase(), term);
+      }
+    }
+
+    const next = [];
+    for (let i = 0; i < words.length; i++) {
+      const curr = words[i];
+      if (curr.isPause || curr.deleted) {
+        next.push(curr);
+        continue;
+      }
+      const peek = words[i + 1];
+      if (peek && !peek.isPause && !peek.deleted) {
+        const a = String(curr.text || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+        const b = String(peek.text || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+        const punct = String(peek.text || '').match(/[.,!?;:]+$/)?.[0] ?? '';
+        const matched = compoundMap.get(`${a} ${b}`) ?? flatJoinedMap.get(`${a}${b}`);
+        if (matched) {
+          next.push({ ...curr, text: `${matched}${punct}`, endMs: peek.endMs });
+          fixCount++;
+          i++;
+          continue;
+        }
+      }
+      let txt = String(curr.text || '');
+      for (const term of terms) {
+        const esc = term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        const re = new RegExp(`\\b${esc}\\b`, 'gi');
+        const replaced = txt.replace(re, (m) => {
+          if (m === term) return m;
+          fixCount++;
+          return term;
+        });
+        txt = replaced;
+      }
+      next.push({ ...curr, text: txt });
+    }
+    data.transcript = next;
+    writeBundle(abs, data);
+  }
+
+  return { path: abs, fixCount, wordCount: (data.transcript ?? []).length };
+}

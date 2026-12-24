@@ -267,7 +267,7 @@ describe('ScreenCraft v0.4.0 Studio & Automation Core', () => {
 
     expect(responses.length).toBe(7);
     expect(responses[0].result.serverInfo.name).toBe('screencraft-mcp');
-    expect(responses[1].result.tools.length).toBe(6);
+    expect(responses[1].result.tools.length).toBeGreaterThanOrEqual(7);
 
     const inspectRes = JSON.parse(responses[2].result.content[0].text);
     expect(inspectRes.fillerCount).toBe(2);

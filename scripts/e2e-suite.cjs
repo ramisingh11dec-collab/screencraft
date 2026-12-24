@@ -218,6 +218,7 @@ async function runSuite() {
   });
   ipcMain.handle('screenshot:capture', async () => null);
   ipcMain.handle('screenshot:copy-clipboard', () => true);
+  ipcMain.handle('clipboard:copy-text', () => true);
   ipcMain.handle('screenshot:save-png', async () => null);
   ipcMain.handle('overlay:set-draw-mode', () => {});
 
@@ -1562,6 +1563,75 @@ async function runSuite() {
     })()`);
     hudWin.destroy();
     assert(boardCheck.hasBoardBtn && boardCheck.boardActive, `Overlay Present Whiteboard mode failed: ${JSON.stringify(boardCheck)}`);
+  });
+
+  // ---------------------------------------------------------------------------
+  // Test 12: VoiceFlow Dictation Studio, Custom Glossary, Local Insights & Live Captions Toggle
+  // ---------------------------------------------------------------------------
+  await testCase('12. VoiceFlow Dictation Studio, Custom Glossary Rewrite, Local Insights & Live Captions Toggle', async () => {
+    const vfRes = await mainWin.webContents.executeJavaScript(`(async () => {
+      // 1. Toggle Live Captions pill in Recorder dock
+      const liveCapBtn = document.querySelector('[data-testid="live-script-toggle"]');
+      liveCapBtn?.click();
+      await new Promise(r => setTimeout(r, 80));
+      const liveCaptionsOn = Boolean(liveCapBtn?.textContent?.includes('Live Captions On'));
+
+      // 2. Open VoiceFlow Studio from Recorder header
+      document.querySelector('[data-testid="recorder-voiceflow-btn"]')?.click();
+      await new Promise(r => setTimeout(r, 140));
+      const modalOpen = Boolean(document.querySelector('[data-testid="voiceflow-studio-modal"]'));
+
+      // 3. Switch to Glossary tab & add a custom brand term ("Tailscale")
+      document.querySelector('[data-voice-tab="glossary"]')?.click();
+      await new Promise(r => setTimeout(r, 100));
+      const termInput = document.querySelector('[data-testid="glossary-term-input"]');
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+      setter.call(termInput, 'Tailscale');
+      termInput.dispatchEvent(new Event('input', { bubbles: true }));
+      await new Promise(r => setTimeout(r, 40));
+      document.querySelector('[data-testid="glossary-add-btn"]')?.click();
+      await new Promise(r => setTimeout(r, 100));
+      const hasTailscaleTag = Boolean(document.querySelector('[data-glossary-term="Tailscale"]'));
+
+      // 4. Switch back to Dictate tab, type rough text with fillers & split brand names, click Polish with Glossary
+      document.querySelector('[data-voice-tab="dictate"]')?.click();
+      await new Promise(r => setTimeout(r, 100));
+      const composer = document.querySelector('[data-testid="voiceflow-composer"]');
+      const taSetter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value').set;
+      taSetter.call(composer, 'Um, connect tail scale and screen craft to github, uh, today.');
+      composer.dispatchEvent(new Event('input', { bubbles: true }));
+      await new Promise(r => setTimeout(r, 40));
+      document.querySelector('[data-testid="voiceflow-polish-btn"]')?.click();
+      await new Promise(r => setTimeout(r, 120));
+      const polishedText = composer.value;
+
+      // 5. Switch to Insights tab & verify stats updated locally (word count + history entry)
+      document.querySelector('[data-voice-tab="insights"]')?.click();
+      await new Promise(r => setTimeout(r, 100));
+      const insightsHasHistory = document.body.innerText.includes('Recent Dictations (1)');
+
+      // 6. Close VoiceFlow modal via Escape
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      await new Promise(r => setTimeout(r, 100));
+      const closedCleanly = !document.querySelector('[data-testid="voiceflow-studio-modal"]');
+
+      return {
+        liveCaptionsOn,
+        modalOpen,
+        hasTailscaleTag,
+        polishedText,
+        insightsHasHistory,
+        closedCleanly,
+      };
+    })()`);
+
+    assert(vfRes.liveCaptionsOn && vfRes.modalOpen, `VoiceFlow modal / Live Captions toggle failed: ${JSON.stringify(vfRes)}`);
+    assert(vfRes.hasTailscaleTag, `Custom Glossary add term failed: ${JSON.stringify(vfRes)}`);
+    assert(
+      vfRes.polishedText === 'Connect Tailscale and ScreenCraft to GitHub today.',
+      `VoiceFlow Polish with Glossary output mismatch: ${JSON.stringify(vfRes)}`,
+    );
+    assert(vfRes.insightsHasHistory && vfRes.closedCleanly, `VoiceFlow Insights / Escape close failed: ${JSON.stringify(vfRes)}`);
   });
 
   assert(pageErrors.length === 0, `Uncaught Electron page errors: ${pageErrors.join('; ')}`);

@@ -8,6 +8,7 @@
  */
 import readline from 'node:readline';
 import {
+  applyGlossaryToBundle,
   applyStudioLook,
   autoZoomBundle,
   editTranscriptCuts,
@@ -18,7 +19,7 @@ import {
 
 const SERVER_INFO = {
   name: 'screencraft-mcp',
-  version: '0.4.0',
+  version: '0.5.0',
 };
 
 const TOOLS = [
@@ -101,6 +102,18 @@ const TOOLS = [
       },
     },
   },
+  {
+    name: 'apply_glossary',
+    description: 'Repair brand, framework, and technical vocabulary spelling across a ScreenCraft bundle transcript.',
+    inputSchema: {
+      type: 'object',
+      required: ['bundlePath', 'terms'],
+      properties: {
+        bundlePath: { type: 'string' },
+        terms: { type: 'array', items: { type: 'string' } },
+      },
+    },
+  },
 ];
 
 function send(msg) {
@@ -150,6 +163,8 @@ function handleRequest(req) {
         result = exportSubtitlesFromBundle(args.bundlePath, args.format || 'srt', args.outputPath || null);
       } else if (toolName === 'apply_studio_look') {
         result = applyStudioLook(args.bundlePath, args);
+      } else if (toolName === 'apply_glossary') {
+        result = applyGlossaryToBundle(args.bundlePath, args.terms || []);
       } else {
         throw new Error(`Unknown tool: ${toolName}`);
       }

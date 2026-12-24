@@ -485,8 +485,9 @@ export interface ElectronAPI {
     height: number;
   } | null>;
   copyImageToClipboard?: (pngDataUrl: string) => Promise<boolean>;
+  copyTextToClipboard?: (text: string) => Promise<boolean>;
   savePngDataUrl?: (defaultFilename: string, pngDataUrl: string) => Promise<string | null>;
-  onGlobalAction?: (cb: (action: 'screenshot' | 'record' | 'present') => void) => () => void;
+  onGlobalAction?: (cb: (action: 'screenshot' | 'record' | 'present' | 'voiceflow') => void) => () => void;
   revealInFolder: (filePath: string) => Promise<void>;
 }
 

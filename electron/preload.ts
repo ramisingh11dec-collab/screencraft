@@ -58,12 +58,14 @@ const api: ElectronAPI = {
     ipcRenderer.invoke('screenshot:capture', displayId),
   copyImageToClipboard: (pngDataUrl: string) =>
     ipcRenderer.invoke('screenshot:copy-clipboard', pngDataUrl),
+  copyTextToClipboard: (text: string) =>
+    ipcRenderer.invoke('clipboard:copy-text', text),
   savePngDataUrl: (defaultFilename: string, pngDataUrl: string) =>
     ipcRenderer.invoke('screenshot:save-png', defaultFilename, pngDataUrl),
   onGlobalAction: (cb) => {
     const listener = (
       _event: Electron.IpcRendererEvent,
-      action: 'screenshot' | 'record' | 'present',
+      action: 'screenshot' | 'record' | 'present' | 'voiceflow',
     ) => cb(action);
     ipcRenderer.on('global:action', listener);
     return () => ipcRenderer.removeListener('global:action', listener);

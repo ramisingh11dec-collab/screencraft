@@ -32,6 +32,7 @@ import type {
   ProjectSummary,
   ScreenPermissionStatus,
   TelemetryData,
+  TranscriptWord,
 } from '@shared/types';
 import { createSyntheticDemoProject } from '@/engine/demoProject';
 import {
@@ -48,9 +49,16 @@ import {
   getPendingRecoverySession,
   type RecoveredRecording,
 } from '@/engine/recoveryStore';
+import { enrichTranscriptWithFillersAndPauses } from '@/engine/transcriptEngine';
+import {
+  createLiveSpeechController,
+  loadVoiceFlowSettings,
+  phraseToTimedTranscriptWords,
+} from '@/engine/voiceFlowEngine';
 import { OverlayPill } from './OverlayHUD';
 import { RegionSelectorCanvas } from './RegionSelector';
 import { ScreenshotStudio } from './ScreenshotStudio';
+import { VoiceFlowStudio } from './VoiceFlowStudio';
 import { WorkflowHeader } from './WorkflowHeader';
 
 interface RecorderViewProps {
@@ -196,6 +204,8 @@ export const RecorderView: React.FC<RecorderViewProps> = ({ onOpenProject }) => 
   const [saving, setSaving] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [screenshotOpen, setScreenshotOpen] = useState(false);
+  const [voiceFlowOpen, setVoiceFlowOpen] = useState(false);
+  const [liveScriptEnabled, setLiveScriptEnabled] = useState(false);
   const [screenshotSeed, setScreenshotSeed] = useState<string | null>(null);
   const [pendingRecovery, setPendingRecovery] = useState<RecoveredRecording | null>(null);
   const [lowStorageWarning, setLowStorageWarning] = useState<string | null>(null);
@@ -205,6 +215,8 @@ export const RecorderView: React.FC<RecorderViewProps> = ({ onOpenProject }) => 
   );
   const recoverySessionIdRef = useRef<string | null>(null);
   const recoverySeqRef = useRef<number>(0);
+  const liveSpeechRef = useRef<ReturnType<typeof createLiveSpeechController> | null>(null);
+  const liveTranscriptRef = useRef<TranscriptWord[]>([]);
 
   const screenRecorderRef = useRef<MediaRecorder | null>(null);
   const webcamRecorderRef = useRef<MediaRecorder | null>(null);
@@ -620,7 +632,9 @@ export const RecorderView: React.FC<RecorderViewProps> = ({ onOpenProject }) => 
     // Check if launched directly into Screenshot Markup mode from Chrome Extension
     try {
       const qs = new URLSearchParams(window.location.search);
-      if (qs.get('mode') === 'screenshot') {
+      if (qs.get('mode') === 'voiceflow') {
+        setVoiceFlowOpen(true);
+      } else if (qs.get('mode') === 'screenshot') {
         const extChrome = (window as unknown as { chrome?: { storage?: { local?: { get: (k: string, cb: (r: Record<string, string>) => void) => void; remove: (k: string) => void } } } }).chrome;
         if (extChrome?.storage?.local) {
           extChrome.storage.local.get('sc_pending_screenshot', (res) => {
@@ -657,6 +671,8 @@ export const RecorderView: React.FC<RecorderViewProps> = ({ onOpenProject }) => 
           setScreenshotSeed(shot?.dataUrl ?? null);
           setScreenshotOpen(true);
         });
+      } else if (action === 'voiceflow') {
+        setVoiceFlowOpen(true);
       }
     });
     return () => {
@@ -761,6 +777,10 @@ export const RecorderView: React.FC<RecorderViewProps> = ({ onOpenProject }) => 
     isRecordingRef.current = false;
     isPausedRef.current = false;
 
+    liveSpeechRef.current?.stop();
+    liveSpeechRef.current = null;
+    liveTranscriptRef.current = [];
+
     try {
       await Promise.all([
         stopRecorderPromise(screenRecorderRef.current),
@@ -793,6 +813,13 @@ export const RecorderView: React.FC<RecorderViewProps> = ({ onOpenProject }) => 
       clearInterval(timerRef.current);
       timerRef.current = null;
     }
+    liveSpeechRef.current?.stop();
+    liveSpeechRef.current = null;
+    const capturedTranscript =
+      liveTranscriptRef.current.length > 0
+        ? enrichTranscriptWithFillersAndPauses(liveTranscriptRef.current)
+        : undefined;
+    liveTranscriptRef.current = [];
 
     try {
       const elapsed = Math.max(
@@ -899,6 +926,7 @@ export const RecorderView: React.FC<RecorderViewProps> = ({ onOpenProject }) => 
           ...saved,
           screenVideoUrl: instantScreenBlobUrl,
           webcamVideoUrl: instantWebcamBlobUrl,
+          transcript: capturedTranscript,
         });
       } else {
         onOpenProject({
@@ -909,6 +937,7 @@ export const RecorderView: React.FC<RecorderViewProps> = ({ onOpenProject }) => 
           screenVideoUrl: instantScreenBlobUrl,
           webcamVideoUrl: instantWebcamBlobUrl,
           telemetry,
+          transcript: capturedTranscript,
         });
       }
     } catch (err) {
@@ -1218,6 +1247,29 @@ export const RecorderView: React.FC<RecorderViewProps> = ({ onOpenProject }) => 
       }
 
       recordStartPerfRef.current = performance.now();
+      liveTranscriptRef.current = [];
+      if (liveScriptEnabled && micEnabled) {
+        const vf = loadVoiceFlowSettings();
+        const speechCtrl = createLiveSpeechController({
+          language: vf.language,
+          onInterim: () => {},
+          onFinalPhrase: (phrase, startPerf, endPerf) => {
+            if (!isRecordingRef.current || isPausedRef.current) return;
+            const relStart = Math.max(
+              0,
+              startPerf - recordStartPerfRef.current - pausedDurationRef.current,
+            );
+            const relEnd = Math.max(
+              relStart + 160,
+              endPerf - recordStartPerfRef.current - pausedDurationRef.current,
+            );
+            const timed = phraseToTimedTranscriptWords(phrase, relStart, relEnd, vf.glossary);
+            liveTranscriptRef.current.push(...timed);
+          },
+        });
+        liveSpeechRef.current = speechCtrl;
+        speechCtrl.start();
+      }
       screenRec.start(250);
       webcamRec?.start(250);
       screenRecorderRef.current = screenRec;
@@ -1437,6 +1489,15 @@ export const RecorderView: React.FC<RecorderViewProps> = ({ onOpenProject }) => 
               </button>
             )}
             <button
+              data-testid="recorder-voiceflow-btn"
+              onClick={() => setVoiceFlowOpen(true)}
+              title="VoiceFlow Dictation & Custom Vocabulary Glossary (Cmd+Shift+D)"
+              className="flex items-center gap-1.5 rounded-full border border-[#ff7b54]/35 bg-[#ff5e3a]/12 px-3 py-1.5 text-xs font-semibold text-[#ffbb99] transition active:scale-95 hover:bg-[#ff5e3a]/22 hover:text-white"
+            >
+              <Mic className="h-3.5 w-3.5 text-[#ff7b54]" />
+              VoiceFlow
+            </button>
+            <button
               data-testid="recorder-screenshot-btn"
               onClick={async () => {
                 try {
@@ -1558,9 +1619,18 @@ export const RecorderView: React.FC<RecorderViewProps> = ({ onOpenProject }) => 
                   <FileText className="h-3.5 w-3.5 text-[#14f195]" />
                   Speaker Notes Teleprompter
                 </span>
-                <span className="text-[10px] text-zinc-400">
-                  Hidden from desktop screen capture
-                </span>
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={() => setVoiceFlowOpen(true)}
+                    className="flex items-center gap-1 rounded-full border border-[#ff7b54]/40 bg-[#ff5e3a]/15 px-2.5 py-0.5 text-[10px] font-bold text-[#ffbb99] hover:bg-[#ff5e3a]/25"
+                  >
+                    <Mic className="h-3 w-3" />
+                    Dictate Script
+                  </button>
+                  <span className="text-[10px] text-zinc-400">
+                    Hidden from desktop screen capture
+                  </span>
+                </div>
               </div>
               <textarea
                 value={teleprompterText}
@@ -2213,6 +2283,21 @@ export const RecorderView: React.FC<RecorderViewProps> = ({ onOpenProject }) => 
                   <Clock className="h-4 w-4 text-[#ff9900]" />
                   <span>{countdownEnabled ? '3s Countdown' : 'Instant Start'}</span>
                 </button>
+
+                {/* Live Narration-to-Script pill (populates Script Cut Editor live while recording!) */}
+                <button
+                  data-testid="live-script-toggle"
+                  onClick={() => setLiveScriptEnabled((v) => !v)}
+                  title="Transcribe your voice live during recording so Script Cut Editor & Captions are ready instantly on stop"
+                  className={`flex items-center gap-2 rounded-2xl border px-3.5 py-2.5 text-xs font-medium transition active:scale-95 ${
+                    liveScriptEnabled
+                      ? 'border-[#14f195]/45 bg-[#14f195]/14 text-white'
+                      : 'border-white/8 bg-black/40 text-zinc-400 hover:border-white/15 hover:text-zinc-200'
+                  }`}
+                >
+                  <Sparkles className={`h-4 w-4 ${liveScriptEnabled ? 'text-[#14f195]' : ''}`} />
+                  <span>{liveScriptEnabled ? 'Live Captions On' : 'Live Captions Off'}</span>
+                </button>
               </div>
 
               {/* Primary Tactile Record Action */}
@@ -2398,6 +2483,18 @@ export const RecorderView: React.FC<RecorderViewProps> = ({ onOpenProject }) => 
         <ScreenshotStudio
           initialImageDataUrl={screenshotSeed}
           onClose={() => setScreenshotOpen(false)}
+          onNotify={showToast}
+        />
+      )}
+
+      {/* VoiceFlow Dictation & Glossary Modal */}
+      {voiceFlowOpen && (
+        <VoiceFlowStudio
+          onClose={() => setVoiceFlowOpen(false)}
+          onSendToNotes={(txt) => {
+            setTeleprompterText(txt);
+            setTeleprompterOpen(true);
+          }}
           onNotify={showToast}
         />
       )}
