@@ -3,6 +3,29 @@
 All notable changes to **ScreenCraft** are documented in this file.
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [0.5.1] — 2026-12-26
+
+### Added
+- **On-Device Local Whisper Speech-to-Text (`whisperWorker.ts` & `localWhisper.ts`):**
+  - Replaced silence-only segment stubs in **Transcribe Local** with real on-device Whisper speech recognition (`@huggingface/transformers` + self-hosted ONNX Runtime WASM in a dedicated Web Worker — 100% MV3 CSP compliant, zero cloud uploads, real word-level timestamps & live progress bar).
+  - Added dual-engine **VoiceFlow Dictation (`Live Stream | Local Whisper`)** with automatic offline Whisper mode on Desktop Electron and automatic failover if browser speech services are unavailable or blocked on a website.
+- **Hover-Interactive & Draggable Placed Text Callouts (All 4 Surfaces):**
+  - Hovering over any placed Text callout now shows a grab cursor and subtle highlight frame; drag smoothly to reposition anywhere, double-click to edit in-place, and undo moves in 1 step (`⌘Z`) across the **Chrome/Edge Live Overlay**, **Desktop Overlay HUD**, **Studio Video Editor Canvas** (with 1:1 coordinate sync across Device Frames & Focus Lens), and **Screenshot Markup Studio**.
+- **Official Store Listings Linked:**
+  - Linked live **Chrome Web Store** and **Microsoft Edge Add-ons** pages across `README.md`, Web Studio, Release notes, and `privacy.html`.
+
+### Fixed
+- **Chrome/Edge Extension Multi-Tab Floating Toolbar & Stop Controller:**
+  - Added `host_permissions`, `chrome.tabs.onActivated`, `chrome.tabs.onUpdated`, `SC_STUDIO_COUNTDOWN`, and `SC_STUDIO_OVERLAY_CMD` routing so selecting a tab in Chrome's Screen picker or switching tabs mid-recording immediately displays the synced floating toolbar (Draw, Highlight, Text, Privacy Blur, Pause, Mic, **Finish**) and controls Studio recording seamlessly.
+- **First-Time Extension Microphone Permission Helper (`permissions.html`):**
+  - Chrome MV3 offscreen documents cannot trigger browser mic prompts — ScreenCraft now opens a 1-time microphone approval window when needed so tab narration and VoiceFlow work immediately on first install.
+- **Studio Live Audio Preview Parity:**
+  - Studio preview now plays per-clip Volume (`0%–200%`), Punch-In Voiceovers with automatic `-75%` underlying track ducking, and looping Background Music live during playback (matching offline MP4/WebM export 1:1).
+- **Platform-Standard macOS HIG / Material 3 UI Polish:**
+  - Redesigned `WorkflowHeader`, `RecorderView`, `EditorView`, and `VoiceFlowStudio` headers to eliminate multi-line titlebar wrapping and button crowding, moving Capture quick tools (`VoiceFlow`, `Screenshot`, `Notes`, `HUD`) into a clean utility pill strip and making macOS permission alerts compact with a collapsible reset tip.
+
+---
+
 ## [0.5.0] — 2026-12-24
 
 ### Added

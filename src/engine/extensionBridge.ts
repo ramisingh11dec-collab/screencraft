@@ -1,4 +1,4 @@
-import type { CropRegion, LoadedProject, TelemetryData, TelemetryEvent } from '@shared/types';
+import type { CropRegion, LoadedProject, OverlayCommand, TelemetryData, TelemetryEvent } from '@shared/types';
 import { deleteExtensionRecording, loadExtensionRecording } from '../../extension/recordingStore';
 
 export interface ExtensionLaunchContext {
@@ -105,7 +105,11 @@ export function consumeStoredExtensionRecording(
 }
 
 export interface ExtensionTelemetrySession {
-  start: (startWallMs: number, options?: { focusTargetTab?: boolean }) => void;
+  notifyCountdown: (seconds: number, opts?: { micEnabled?: boolean; webcamEnabled?: boolean }) => void;
+  start: (
+    startWallMs: number,
+    options?: { focusTargetTab?: boolean; micEnabled?: boolean; webcamEnabled?: boolean },
+  ) => void;
   pause: () => void;
   resume: (additionalPausedMs: number) => void;
   stop: (durationMs: number, cropRegion?: CropRegion) => TelemetryData;
@@ -115,11 +119,12 @@ export interface ExtensionTelemetrySession {
 
 /**
  * Connects the ScreenCraft Studio tab inside the Chrome/Edge MV3 extension
- * to the DOM click/pointer telemetry content script running in the recorded tab.
+ * to the DOM click/pointer telemetry AND floating toolbar controls running on the recorded tab.
  */
 export function createExtensionTelemetrySession(
   targetTabId: number | undefined,
   onTick?: (tick: { totalPoints: number; clickCount: number; lastClickMs?: number }) => void,
+  onOverlayCmd?: (cmd: OverlayCommand, payload?: { enabled?: boolean }) => void,
 ): ExtensionTelemetrySession {
   const runtime = getChromeRuntime();
   let active = false;
@@ -136,9 +141,11 @@ export function createExtensionTelemetrySession(
   };
 
   const listener = (rawMsg: unknown) => {
-    if (!active || paused || !rawMsg || typeof rawMsg !== 'object') return;
+    if (!rawMsg || typeof rawMsg !== 'object') return;
     const msg = rawMsg as {
       type?: string;
+      command?: string;
+      enabled?: boolean;
       tabId?: number;
       event?: {
         wallMs: number;
@@ -150,8 +157,26 @@ export function createExtensionTelemetrySession(
       };
       viewport?: { width: number; height: number; dpr: number };
     };
+
+    // Route Pause / Resume / Mic / Restart / Discard / Finish commands from the floating tab dock!
+    if (msg.type === 'SC_STUDIO_OVERLAY_CMD' && msg.command) {
+      if (msg.command === 'set-mic') {
+        onOverlayCmd?.('toggle-mic', { enabled: msg.enabled });
+      } else if (
+        msg.command === 'stop' ||
+        msg.command === 'pause' ||
+        msg.command === 'resume' ||
+        msg.command === 'restart' ||
+        msg.command === 'discard' ||
+        msg.command === 'toggle-mic'
+      ) {
+        onOverlayCmd?.(msg.command);
+      }
+      return;
+    }
+
+    if (!active || paused) return;
     if (msg.type !== 'SC_TELEMETRY_EVENT' || !msg.event) return;
-    if (targetTabId !== undefined && msg.tabId !== undefined && msg.tabId !== targetTabId) return;
 
     if (msg.viewport && msg.viewport.width > 0 && msg.viewport.height > 0) {
       const dpr = msg.viewport.dpr || 1;
@@ -187,6 +212,16 @@ export function createExtensionTelemetrySession(
   runtime?.onMessage?.addListener(listener);
 
   return {
+    notifyCountdown(seconds, opts) {
+      if (runtime) {
+        runtime.sendMessage({
+          type: 'SC_STUDIO_COUNTDOWN',
+          seconds,
+          micEnabled: opts?.micEnabled,
+          webcamEnabled: opts?.webcamEnabled,
+        });
+      }
+    },
     start(wallMs, options) {
       events = [];
       clickCount = 0;
@@ -200,6 +235,8 @@ export function createExtensionTelemetrySession(
           type: 'SC_TELEMETRY_START',
           tabId: targetTabId,
           focusTargetTab: Boolean(options?.focusTargetTab),
+          micEnabled: options?.micEnabled,
+          webcamEnabled: options?.webcamEnabled,
         });
       }
     },

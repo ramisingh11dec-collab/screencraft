@@ -125,12 +125,28 @@
           <code>chrome.storage.local</code> on your device.
         </li>
         <li>
-          <code>tabs</code>: Opens the local ScreenCraft Studio editor tab after recording finishes
-          and reads the active tab title in the popup so you know which tab will be recorded.
+          <code>tabs</code>: Opens the local ScreenCraft Studio editor tab after recording finishes,
+          follows tab switches during Screen recording so the floating toolbar stays visible on the
+          active tab, and reads the active tab title in the popup.
+        </li>
+        <li>
+          <code>host_permissions</code> (<code>http://*/*</code>, <code>https://*/*</code>): Allows
+          the floating recording controls (Pause, Finish, Highlight, Draw, Draggable Text, Privacy
+          Blur) and click auto-zoom tracker to attach to whichever webpage tab you choose to record
+          or switch to during an active session. Zero scripts run when you are not recording or
+          dictating.
         </li>
       </ul>
 
-      <h2>4. Open-Source Transparency</h2>
+      <h2>4. On-Device Speech Recognition &amp; Whisper Captions</h2>
+      <p>
+        ScreenCraft&apos;s local transcription and VoiceFlow offline dictation run on-device using
+        self-hosted WebAssembly (ONNX Runtime). Model weights are downloaded once into your
+        browser&apos;s local cache and all speech recognition happens strictly on your machine —
+        your audio recordings are never uploaded to any ScreenCraft server.
+      </p>
+
+      <h2>5. Open-Source Transparency</h2>
       <p>
         ScreenCraft is MIT-licensed open-source software. You can inspect the complete source code
         at
@@ -139,7 +155,7 @@
         >.
       </p>
 
-      <h2>5. Contact</h2>
+      <h2>6. Contact</h2>
       <p>
         For privacy questions or issues, please open an issue on the
         <a href="https://github.com/toolcraft-labs/screencraft/issues" target="_blank" rel="noreferrer"

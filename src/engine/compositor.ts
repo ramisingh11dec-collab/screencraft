@@ -51,6 +51,9 @@ export interface RenderFrameParams {
   annotations?: EditorAnnotation[];
   /** Optional in-progress annotation stroke being drawn live on the canvas */
   draftAnnotation?: EditorAnnotation | null;
+  /** Preview-only highlight IDs for draggable/selected annotations (never set during export) */
+  hoveredAnnotationId?: string | null;
+  selectedAnnotationId?: string | null;
   /** Reusable scratch canvas for synthetic demo rendering */
   syntheticScratch?: HTMLCanvasElement | OffscreenCanvas | null;
 }
@@ -1629,6 +1632,27 @@ export function renderStudioFrame(params: RenderFrameParams): void {
       ctx.textBaseline = 'middle';
       ctx.textAlign = 'left';
       ctx.fillText(ann.text, tx, ty + 1 * resolutionScale);
+
+      // Preview-only subtle dashed drag frame when hovering or selecting text in Studio Editor
+      const isHovered = params.hoveredAnnotationId && ann.id === params.hoveredAnnotationId;
+      const isSelected = params.selectedAnnotationId && ann.id === params.selectedAnnotationId;
+      if (isHovered || isSelected) {
+        const pad = Math.round(5 * resolutionScale);
+        ctx.save();
+        ctx.strokeStyle = isSelected ? '#14f195' : 'rgba(255, 255, 255, 0.88)';
+        ctx.lineWidth = Math.max(1.5, 2 * resolutionScale);
+        ctx.setLineDash(isSelected ? [] : [6 * resolutionScale, 4 * resolutionScale]);
+        roundedRect(
+          ctx,
+          tx - tPadX - pad,
+          ty - boxH / 2 - pad,
+          boxW + pad * 2,
+          boxH + pad * 2,
+          13 * resolutionScale,
+        );
+        ctx.stroke();
+        ctx.restore();
+      }
     }
     ctx.restore();
   }

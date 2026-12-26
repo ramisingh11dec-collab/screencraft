@@ -17,6 +17,39 @@ export interface StrokePoint {
   t: number;
 }
 
+export interface TextStrokeRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export function measureTextStrokeRect(
+  stroke: AnnotationStroke,
+  ctx?: CanvasRenderingContext2D | null,
+): TextStrokeRect | null {
+  if (stroke.tool !== 'text' || !stroke.text || stroke.points.length === 0) return null;
+  const p = stroke.points[0];
+  const fontSize = Math.max(14, stroke.size);
+  const padX = Math.round(fontSize * 0.55);
+  const padY = Math.round(fontSize * 0.32);
+  let textW = Math.max(40, stroke.text.length * fontSize * 0.6);
+  if (ctx) {
+    ctx.save();
+    ctx.font = `700 ${fontSize}px -apple-system, BlinkMacSystemFont, "SF Pro Display", Inter, sans-serif`;
+    textW = ctx.measureText(stroke.text).width;
+    ctx.restore();
+  }
+  const boxW = textW + padX * 2;
+  const boxH = fontSize + padY * 2;
+  return {
+    x: p.x - padX,
+    y: p.y - boxH / 2,
+    width: boxW,
+    height: boxH,
+  };
+}
+
 export interface AnnotationStroke {
   id: string;
   tool: Exclude<AnnotationTool, 'pointer' | 'eraser'>;
@@ -73,14 +106,13 @@ function strokeHitTest(stroke: AnnotationStroke, x: number, y: number, radius: n
   const tol = radius + Math.max(8, stroke.size * 0.7);
 
   if (stroke.tool === 'text') {
-    const p = pts[0];
-    const approxW = Math.max(60, (stroke.text?.length ?? 4) * stroke.size * 0.62);
-    const approxH = stroke.size * 1.7;
+    const rect = measureTextStrokeRect(stroke);
+    if (!rect) return false;
     return (
-      x >= p.x - 16 - radius &&
-      x <= p.x + approxW + 16 + radius &&
-      y >= p.y - approxH / 2 - radius &&
-      y <= p.y + approxH / 2 + radius
+      x >= rect.x - radius &&
+      x <= rect.x + rect.width + radius &&
+      y >= rect.y - radius &&
+      y <= rect.y + rect.height + radius
     );
   }
 
@@ -127,7 +159,9 @@ export class AnnotationStore {
 
   private pushSnapshot(): void {
     const persistent = this.strokes.filter((s) => !s.ephemeral);
-    this.undoStack.push(persistent.map((s) => ({ ...s, points: [...s.points] })));
+    this.undoStack.push(
+      persistent.map((s) => ({ ...s, points: s.points.map((pt) => ({ ...pt })) })),
+    );
     if (this.undoStack.length > 60) this.undoStack.shift();
     this.redoStack = [];
   }
@@ -219,6 +253,81 @@ export class AnnotationStore {
     return false;
   }
 
+  public getStrokeById(id: string): AnnotationStroke | null {
+    return this.strokes.find((s) => s.id === id) ?? null;
+  }
+
+  public getTextStrokes(): AnnotationStroke[] {
+    return this.strokes.filter((s) => s.tool === 'text' && Boolean(s.text));
+  }
+
+  public findTextStrokeAt(
+    x: number,
+    y: number,
+    ctx?: CanvasRenderingContext2D | null,
+    pad = 6,
+  ): AnnotationStroke | null {
+    for (let i = this.strokes.length - 1; i >= 0; i--) {
+      const s = this.strokes[i];
+      if (s.tool !== 'text' || !s.text) continue;
+      const rect = measureTextStrokeRect(s, ctx);
+      if (!rect) continue;
+      if (
+        x >= rect.x - pad &&
+        x <= rect.x + rect.width + pad &&
+        y >= rect.y - pad &&
+        y <= rect.y + rect.height + pad
+      ) {
+        return s;
+      }
+    }
+    return null;
+  }
+
+  public beginMoveStroke(id: string): boolean {
+    const found = this.strokes.find((s) => s.id === id);
+    if (!found) return false;
+    this.pushSnapshot();
+    return true;
+  }
+
+  public moveStrokeBy(id: string, dx: number, dy: number): boolean {
+    const found = this.strokes.find((s) => s.id === id);
+    if (!found) return false;
+    found.points = found.points.map((pt) => ({ ...pt, x: pt.x + dx, y: pt.y + dy }));
+    return true;
+  }
+
+  public setStrokeOrigin(id: string, x: number, y: number): boolean {
+    const found = this.strokes.find((s) => s.id === id);
+    if (!found || found.points.length === 0) return false;
+    const dx = x - found.points[0].x;
+    const dy = y - found.points[0].y;
+    found.points = found.points.map((pt) => ({ ...pt, x: pt.x + dx, y: pt.y + dy }));
+    return true;
+  }
+
+  public updateTextStroke(id: string, text: string): boolean {
+    const idx = this.strokes.findIndex((s) => s.id === id && s.tool === 'text');
+    if (idx < 0) return false;
+    const cleaned = text.trim();
+    this.pushSnapshot();
+    if (!cleaned) {
+      this.strokes.splice(idx, 1);
+      return true;
+    }
+    this.strokes[idx] = { ...this.strokes[idx], text: cleaned };
+    return true;
+  }
+
+  public deleteStroke(id: string): boolean {
+    const idx = this.strokes.findIndex((s) => s.id === id);
+    if (idx < 0) return false;
+    this.pushSnapshot();
+    this.strokes.splice(idx, 1);
+    return true;
+  }
+
   public undo(): boolean {
     if (this.activeStroke) {
       this.activeStroke = null;
@@ -228,8 +337,10 @@ export class AnnotationStore {
     if (!prev) return false;
     const currentPersistent = this.strokes.filter((s) => !s.ephemeral);
     const ephemeral = this.strokes.filter((s) => s.ephemeral);
-    this.redoStack.push(currentPersistent.map((s) => ({ ...s, points: [...s.points] })));
-    this.strokes = [...prev, ...ephemeral];
+    this.redoStack.push(
+      currentPersistent.map((s) => ({ ...s, points: s.points.map((pt) => ({ ...pt })) })),
+    );
+    this.strokes = [...prev.map((s) => ({ ...s, points: s.points.map((pt) => ({ ...pt })) })), ...ephemeral];
     return true;
   }
 
@@ -238,8 +349,10 @@ export class AnnotationStore {
     if (!next) return false;
     const currentPersistent = this.strokes.filter((s) => !s.ephemeral);
     const ephemeral = this.strokes.filter((s) => s.ephemeral);
-    this.undoStack.push(currentPersistent.map((s) => ({ ...s, points: [...s.points] })));
-    this.strokes = [...next, ...ephemeral];
+    this.undoStack.push(
+      currentPersistent.map((s) => ({ ...s, points: s.points.map((pt) => ({ ...pt })) })),
+    );
+    this.strokes = [...next.map((s) => ({ ...s, points: s.points.map((pt) => ({ ...pt })) })), ...ephemeral];
     return true;
   }
 
@@ -285,6 +398,7 @@ export function renderAnnotationsToCanvas(
   height: number,
   strokes: AnnotationStroke[],
   nowMs = performance.now(),
+  highlight?: { hoveredId?: string | null; draggingId?: string | null },
 ): void {
   ctx.clearRect(0, 0, width, height);
 
@@ -428,6 +542,24 @@ export function renderAnnotationsToCanvas(
       ctx.textBaseline = 'middle';
       ctx.textAlign = 'left';
       ctx.fillText(stroke.text, p.x, p.y + 1);
+
+      // Subtle interactive grab outline when hovering or dragging placed text
+      if (highlight && (stroke.id === highlight.hoveredId || stroke.id === highlight.draggingId)) {
+        const isDragging = stroke.id === highlight.draggingId;
+        ctx.save();
+        ctx.strokeStyle = isDragging ? '#14f195' : 'rgba(255, 255, 255, 0.88)';
+        ctx.lineWidth = isDragging ? 2 : 1.5;
+        ctx.setLineDash(isDragging ? [] : [5, 4]);
+        ctx.beginPath();
+        const pad = 4;
+        if (typeof ctx.roundRect === 'function') {
+          ctx.roundRect(p.x - padX - pad, p.y - boxH / 2 - pad, boxW + pad * 2, boxH + pad * 2, 13);
+        } else {
+          ctx.rect(p.x - padX - pad, p.y - boxH / 2 - pad, boxW + pad * 2, boxH + pad * 2);
+        }
+        ctx.stroke();
+        ctx.restore();
+      }
     }
 
     ctx.restore();

@@ -22,6 +22,8 @@ function copyDirRecursive(src, dst, skipNames = new Set()) {
   fs.mkdirSync(dst, { recursive: true });
   for (const entry of fs.readdirSync(src, { withFileTypes: true })) {
     if (skipNames.has(entry.name)) continue;
+    // Skip unused asyncify WASM emitted by Vite — whisperWorker explicitly uses self-hosted ort/ort-wasm-simd-threaded.wasm
+    if (/^ort-wasm-simd-threaded\.asyncify.*\.wasm$/i.test(entry.name)) continue;
     const from = path.join(src, entry.name);
     const to = path.join(dst, entry.name);
     if (entry.isDirectory()) {
@@ -106,6 +108,14 @@ async function main() {
       minify: true,
       outfile: path.join(extOutDir, 'popup.js'),
     }),
+    build({
+      entryPoints: [path.join(extSrcDir, 'permissions.ts')],
+      bundle: true,
+      format: 'iife',
+      target: 'chrome120',
+      minify: true,
+      outfile: path.join(extOutDir, 'permissions.js'),
+    }),
   ]);
 
   // 4. Copy manifest.json (synced to package.json version), popup.html, and icons
@@ -129,6 +139,7 @@ async function main() {
   );
   fs.copyFileSync(path.join(extSrcDir, 'popup.html'), path.join(extOutDir, 'popup.html'));
   fs.copyFileSync(path.join(extSrcDir, 'offscreen.html'), path.join(extOutDir, 'offscreen.html'));
+  fs.copyFileSync(path.join(extSrcDir, 'permissions.html'), path.join(extOutDir, 'permissions.html'));
   copyDirRecursive(path.join(extSrcDir, 'icons'), path.join(extOutDir, 'icons'));
 
   // 5. Strict MV3 integrity & CSP sanity checks before zipping
@@ -137,12 +148,16 @@ async function main() {
     'index.html',
     'popup.html',
     'popup.js',
+    'permissions.html',
+    'permissions.js',
     'offscreen.html',
     'offscreen.js',
     'background.js',
     'content-studio-overlay.js',
     'content-telemetry.js',
     'content-voice-dictate.js',
+    'ort/ort-wasm-simd-threaded.mjs',
+    'ort/ort-wasm-simd-threaded.wasm',
     'icons/icon-16.png',
     'icons/icon-48.png',
     'icons/icon-128.png',

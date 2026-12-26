@@ -44,6 +44,7 @@ import {
 import {
   exportTranscriptAsSrt,
   exportTranscriptAsVtt,
+  transcribeMediaLocally,
 } from '@/engine/transcriptEngine';
 import { useEditorStore } from '@/store/useEditorStore';
 import { CommandPalette, type PaletteCommand } from './CommandPalette';
@@ -68,6 +69,8 @@ export const EditorView: React.FC = () => {
   const playbackRate = useEditorStore((s) => s.playbackRate);
   const previewMuted = useEditorStore((s) => s.previewMuted);
   const selectedBlockId = useEditorStore((s) => s.selectedBlockId);
+  const selectedAnnotationId = useEditorStore((s) => s.selectedAnnotationId);
+  const voiceovers = useEditorStore((s) => s.voiceovers);
   const activeDrawTool = useEditorStore((s) => s.activeDrawTool);
   const activeDrawColor = useEditorStore((s) => s.activeDrawColor);
   const activeDrawThickness = useEditorStore((s) => s.activeDrawThickness);
@@ -84,6 +87,9 @@ export const EditorView: React.FC = () => {
   const updateZoomBlock = useEditorStore((s) => s.updateZoomBlock);
   const splitAtPlayhead = useEditorStore((s) => s.splitAtPlayhead);
   const addAnnotation = useEditorStore((s) => s.addAnnotation);
+  const updateAnnotation = useEditorStore((s) => s.updateAnnotation);
+  const deleteAnnotation = useEditorStore((s) => s.deleteAnnotation);
+  const setSelectedAnnotationId = useEditorStore((s) => s.setSelectedAnnotationId);
   const clearAnnotations = useEditorStore((s) => s.clearAnnotations);
   const setActiveDrawTool = useEditorStore((s) => s.setActiveDrawTool);
   const setActiveDrawColor = useEditorStore((s) => s.setActiveDrawColor);
@@ -93,6 +99,7 @@ export const EditorView: React.FC = () => {
   const insertSlideAtPlayhead = useEditorStore((s) => s.insertSlideAtPlayhead);
   const deleteClip = useEditorStore((s) => s.deleteClip);
   const deleteZoomBlock = useEditorStore((s) => s.deleteZoomBlock);
+  const setTranscript = useEditorStore((s) => s.setTranscript);
   const transcript = useEditorStore((s) => s.transcript);
 
   const [showExport, setShowExport] = useState(false);
@@ -109,7 +116,10 @@ export const EditorView: React.FC = () => {
     normY: number;
     value: string;
     openedAt: number;
+    editId?: string;
   } | null>(null);
+  const [hoveredAnnotationId, setHoveredAnnotationId] = useState<string | null>(null);
+  const [draggingAnnotationId, setDraggingAnnotationId] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [videoError, setVideoError] = useState<string | null>(null);
   const [stageBox, setStageBox] = useState<{ w: number; h: number }>({ w: 800, h: 450 });
@@ -117,8 +127,19 @@ export const EditorView: React.FC = () => {
   const stageRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const draftAnnotationRef = useRef<EditorAnnotation | null>(null);
+  const hoveredAnnotationIdRef = useRef<string | null>(null);
+  const draggingAnnotationRef = useRef<{
+    id: string;
+    offsetX: number;
+    offsetY: number;
+    liveX: number;
+    liveY: number;
+    moved: boolean;
+  } | null>(null);
   const videoElsRef = useRef<Map<string, HTMLVideoElement>>(new Map());
   const webcamElsRef = useRef<Map<string, HTMLVideoElement>>(new Map());
+  const voiceoverElsRef = useRef<Map<string, HTMLAudioElement>>(new Map());
+  const bgMusicElRef = useRef<HTMLAudioElement | null>(null);
   const primedUrlsRef = useRef<Set<string>>(new Set());
   const syntheticScratchRef = useRef<HTMLCanvasElement | null>(null);
   const lastActiveClipIdRef = useRef<string | null>(null);
@@ -174,14 +195,37 @@ export const EditorView: React.FC = () => {
     return buildSmoothedCursorTrack(project.telemetry, style.cursor.smoothing, 60);
   }, [project, style.cursor.smoothing]);
 
-  // Reset error & prime tracker when switching projects
+  // Reset error & prime tracker when switching projects, and auto-transcribe if Live Captions requested it
+  const autoTranscribedIdRef = useRef<string | null>(null);
   useEffect(() => {
     setVideoError(null);
     primedUrlsRef.current.clear();
     lastActiveClipIdRef.current = null;
-  }, [project?.id]);
 
-  // Helper: pause every backing <video> element except the currently active one(s)
+    if (
+      project?.autoTranscribe &&
+      !project.isSyntheticDemo &&
+      project.screenVideoUrl &&
+      autoTranscribedIdRef.current !== project.id
+    ) {
+      autoTranscribedIdRef.current = project.id;
+      showToast('Auto-transcribing narration locally with On-Device Whisper…');
+      void transcribeMediaLocally(project.screenVideoUrl).then((res) => {
+        if (useEditorStore.getState().project?.id !== project.id) return;
+        if (res.words.length > 0) {
+          setTranscript(res.words);
+          updateStyle((d) => {
+            if (d.captions) d.captions.enabled = true;
+          });
+          showToast(
+            `Auto-captioned ${res.words.filter((w) => !w.isPause).length} words locally via Whisper!`,
+          );
+        }
+      });
+    }
+  }, [project?.id, project?.autoTranscribe, project?.isSyntheticDemo, project?.screenVideoUrl, setTranscript, showToast, updateStyle]);
+
+  // Helper: pause every backing <video> & <audio> element except the currently active one(s)
   const pauseAllVideosExcept = useCallback((keepVideoUrl?: string, keepWebcamUrl?: string) => {
     videoElsRef.current.forEach((v, url) => {
       if (url !== keepVideoUrl && !v.paused) v.pause();
@@ -189,6 +233,15 @@ export const EditorView: React.FC = () => {
     webcamElsRef.current.forEach((v, url) => {
       if (url !== keepWebcamUrl && !v.paused) v.pause();
     });
+  }, []);
+
+  const pauseAllAuxiliaryAudio = useCallback(() => {
+    voiceoverElsRef.current.forEach((a) => {
+      if (!a.paused) a.pause();
+    });
+    if (bgMusicElRef.current && !bgMusicElRef.current.paused) {
+      bgMusicElRef.current.pause();
+    }
   }, []);
 
   // Prime first decoded video frame cleanly for MediaRecorder WebMs and appended clips
@@ -332,6 +385,13 @@ export const EditorView: React.FC = () => {
             : st.currentTimeMs;
         addZoomBlockAt(srcMs);
         showToast('Added 2.0× zoom at playhead');
+      } else if (e.key === 'Backspace' || e.key === 'Delete') {
+        const st = useEditorStore.getState();
+        if (st.selectedAnnotationId) {
+          e.preventDefault();
+          deleteAnnotation(st.selectedAnnotationId);
+          showToast('Deleted selected annotation');
+        }
       } else if (e.key.toLowerCase() === 'x' && !e.metaKey && !e.ctrlKey && !e.altKey) {
         const st = useEditorStore.getState();
         if (st.selectedClipId && st.clips.length > 1) {
@@ -355,9 +415,9 @@ export const EditorView: React.FC = () => {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [addZoomBlockAt, deleteClip, deleteZoomBlock, setIsPlaying, showToast, splitAtPlayhead]);
+  }, [addZoomBlockAt, deleteAnnotation, deleteClip, deleteZoomBlock, setIsPlaying, showToast, splitAtPlayhead]);
 
-  // Keep preview mute & playbackRate synced to active backing video elements
+  // Keep preview mute, clip volume, bg music volume & playbackRate synced
   useEffect(() => {
     const resolved = resolveTimelineAt(currentTimeMs, clips);
     if (resolved?.kind === 'video' && !resolved.clip.isSyntheticDemo) {
@@ -365,6 +425,7 @@ export const EditorView: React.FC = () => {
       const effRate = Math.max(0.25, Math.min(4, (resolved.clip.speed || 1) * playbackRate));
       if (sv) {
         sv.muted = Boolean(resolved.clip.muted || previewMuted);
+        sv.volume = Math.max(0, Math.min(1, resolved.clip.volume ?? 1));
         sv.playbackRate = effRate;
       }
       if (resolved.clip.webcamUrl) {
@@ -372,7 +433,14 @@ export const EditorView: React.FC = () => {
         if (wv) wv.playbackRate = effRate;
       }
     }
-  }, [previewMuted, playbackRate, clips, currentTimeMs]);
+    if (bgMusicElRef.current) {
+      bgMusicElRef.current.muted = previewMuted;
+      bgMusicElRef.current.volume = Math.max(0, Math.min(1, style.audio?.bgMusicVolume ?? 0.18));
+    }
+    voiceoverElsRef.current.forEach((a) => {
+      a.muted = previewMuted;
+    });
+  }, [previewMuted, playbackRate, clips, currentTimeMs, style.audio?.bgMusicVolume]);
 
   // Sync backing video elements when seeking while paused
   useEffect(() => {
@@ -402,14 +470,23 @@ export const EditorView: React.FC = () => {
     }
   }, [currentTimeMs, isPlaying, clips]);
 
-  // Start/pause hidden video elements when Play/Pause toggles
+  // Start/pause hidden video & auxiliary audio elements when Play/Pause toggles
   useEffect(() => {
     if (isPlaying) {
       resumeAtOutputMs(useEditorStore.getState().currentTimeMs);
+      if (bgMusicElRef.current && useEditorStore.getState().style.audio?.bgMusicUrl) {
+        bgMusicElRef.current.muted = useEditorStore.getState().previewMuted;
+        bgMusicElRef.current.volume = Math.max(
+          0,
+          Math.min(1, useEditorStore.getState().style.audio?.bgMusicVolume ?? 0.18),
+        );
+        void bgMusicElRef.current.play().catch(() => {});
+      }
     } else {
       pauseAllVideosExcept();
+      pauseAllAuxiliaryAudio();
     }
-  }, [isPlaying, resumeAtOutputMs, pauseAllVideosExcept]);
+  }, [isPlaying, resumeAtOutputMs, pauseAllVideosExcept, pauseAllAuxiliaryAudio]);
 
   // 60 FPS Live Canvas Preview Render Loop (unified multi-clip video + Studio slides + Loop 2+ audio!)
   useEffect(() => {
@@ -511,7 +588,13 @@ export const EditorView: React.FC = () => {
 
             const sv = videoElsRef.current.get(clip.videoUrl);
             if (sv) {
+              const voDuck = state.voiceovers.some(
+                (vo) => outTimeMs >= vo.startOutMs && outTimeMs <= vo.startOutMs + vo.durationMs,
+              )
+                ? 0.25
+                : 1.0;
               sv.muted = effMuted;
+              sv.volume = Math.max(0, Math.min(1, (clip.volume ?? 1) * voDuck));
               sv.playbackRate = effRate;
               if (enteringClip || sv.paused || sv.ended) {
                 sv.currentTime = Math.max(0, targetSec);
@@ -531,6 +614,32 @@ export const EditorView: React.FC = () => {
               }
             }
             lastActiveClipIdRef.current = clip.id;
+          }
+        }
+
+        // Synchronize Punch-In Voiceovers & Looping Background Music live in Studio preview
+        for (const vo of state.voiceovers) {
+          const el = voiceoverElsRef.current.get(vo.id);
+          if (!el) continue;
+          const inWindow = outTimeMs >= vo.startOutMs && outTimeMs <= vo.startOutMs + vo.durationMs;
+          if (inWindow) {
+            const targetVoSec = Math.max(0, (outTimeMs - vo.startOutMs) / 1000);
+            el.muted = state.previewMuted;
+            el.volume = Math.max(0, Math.min(1, vo.volume ?? 1));
+            el.playbackRate = Math.max(0.25, Math.min(4, state.playbackRate));
+            if (el.paused || Math.abs(el.currentTime - targetVoSec) > 0.25) {
+              el.currentTime = targetVoSec;
+              if (el.paused) void el.play().catch(() => {});
+            }
+          } else if (!el.paused) {
+            el.pause();
+          }
+        }
+        if (bgMusicElRef.current && state.style.audio?.bgMusicUrl) {
+          bgMusicElRef.current.muted = state.previewMuted;
+          bgMusicElRef.current.volume = Math.max(0, Math.min(1, state.style.audio.bgMusicVolume ?? 0.18));
+          if (bgMusicElRef.current.paused) {
+            void bgMusicElRef.current.play().catch(() => {});
           }
         }
 
@@ -583,6 +692,15 @@ export const EditorView: React.FC = () => {
             (seg) => outTimeMs >= seg.startOutMs && outTimeMs <= seg.endOutMs,
           );
 
+          const dragAnn = draggingAnnotationRef.current;
+          const renderAnnotations = dragAnn
+            ? state.annotations.map((ann) =>
+                ann.id === dragAnn.id
+                  ? { ...ann, points: [{ x: dragAnn.liveX, y: dragAnn.liveY }] }
+                  : ann,
+              )
+            : state.annotations;
+
           renderStudioFrame({
             ctx,
             width: canvasRef.current.width,
@@ -604,8 +722,10 @@ export const EditorView: React.FC = () => {
             telemetryEvents: isPrimary ? project.telemetry.events : undefined,
             transcriptWords: isPrimary ? state.transcript : undefined,
             outputTimeMs: outTimeMs,
-            annotations: state.annotations,
+            annotations: renderAnnotations,
             draftAnnotation: draftAnnotationRef.current,
+            hoveredAnnotationId: hoveredAnnotationIdRef.current,
+            selectedAnnotationId: state.selectedAnnotationId,
             syntheticScratch: syntheticScratchRef.current,
           });
         }
@@ -621,10 +741,22 @@ export const EditorView: React.FC = () => {
   if (!project) return null;
 
   const resolvedNow = resolveTimelineAt(currentTimeMs, clips);
-  const activeCamera =
+  const rawCamera =
     resolvedNow?.kind === 'video' && resolvedNow.clip.isPrimaryRecording
       ? evaluateCameraAtTime(resolvedNow.sourceTimeMs, zoomBlocks)
       : { scale: 1, cx: 0.5, cy: 0.5, activeBlockId: null };
+  const activeZoomMode = style.zoomMode ?? 'camera';
+  const activeCamera =
+    activeZoomMode === 'loupe'
+      ? { scale: 1, cx: 0.5, cy: 0.5, activeBlockId: rawCamera.activeBlockId }
+      : activeZoomMode === 'both'
+        ? {
+            scale: 1 + (rawCamera.scale - 1) * 0.45,
+            cx: rawCamera.cx,
+            cy: rawCamera.cy,
+            activeBlockId: rawCamera.activeBlockId,
+          }
+        : rawCamera;
 
   const aspectPreset =
     ASPECT_RATIO_PRESETS.find((p) => p.id === style.aspectRatio) ?? ASPECT_RATIO_PRESETS[0];
@@ -666,6 +798,7 @@ export const EditorView: React.FC = () => {
       srcW,
       srcH,
       isPrimary ? project.telemetry.cropRegion : undefined,
+      style.deviceFrame ?? 'none',
     );
     const cropW = 1 / activeCamera.scale;
     const cropH = 1 / activeCamera.scale;
@@ -694,10 +827,87 @@ export const EditorView: React.FC = () => {
     return { x: Number(nx.toFixed(3)), y: Number(ny.toFixed(3)) };
   };
 
+  // Hit-test currently visible placed Text callouts on the preview canvas (for hover grab & drag-to-move!)
+  const hitTestTextAnnotation = (
+    e: React.PointerEvent<HTMLCanvasElement> | React.MouseEvent<HTMLCanvasElement>,
+  ): EditorAnnotation | null => {
+    const canvas = canvasRef.current;
+    if (!canvas || resolvedNow?.kind !== 'video') return null;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const cw = canvas.width || 1280;
+    const ch = canvas.height || 720;
+    const canvasX = ((e.clientX - rect.left) / Math.max(1, rect.width)) * cw;
+    const canvasY = ((e.clientY - rect.top) / Math.max(1, rect.height)) * ch;
+
+    const isPrimary = Boolean(resolvedNow.clip.isPrimaryRecording);
+    const sv = !resolvedNow.clip.isSyntheticDemo
+      ? videoElsRef.current.get(resolvedNow.clip.videoUrl)
+      : null;
+    const srcW = sv?.videoWidth || project.telemetry.display.width || 1920;
+    const srcH = sv?.videoHeight || project.telemetry.display.height || 1080;
+
+    const { frameX, frameY, frameW, frameH } = computeStudioFrameRect(
+      cw,
+      ch,
+      style.paddingPct,
+      srcW,
+      srcH,
+      isPrimary ? project.telemetry.cropRegion : undefined,
+      style.deviceFrame ?? 'none',
+    );
+    const cropW = 1 / activeCamera.scale;
+    const cropH = 1 / activeCamera.scale;
+    const cropLeft = activeCamera.cx - cropW / 2;
+    const cropTop = activeCamera.cy - cropH / 2;
+    const toFrameX = (nx: number) => frameX + ((nx - cropLeft) / cropW) * frameW;
+    const toFrameY = (ny: number) => frameY + ((ny - cropTop) / cropH) * frameH;
+    const resolutionScale = ch / 1080;
+    const ctx = canvas.getContext('2d');
+
+    for (let i = annotations.length - 1; i >= 0; i--) {
+      const ann = annotations[i];
+      if (ann.kind !== 'text' || !ann.text || !ann.points[0]) continue;
+      if (currentTimeMs < ann.startMs || currentTimeMs > ann.endMs) continue;
+      const thickMult = ann.thickness === 'sm' ? 0.72 : ann.thickness === 'lg' ? 1.55 : 1;
+      const fontSize = Math.max(14, Math.round(28 * thickMult * resolutionScale));
+      const tPadX = Math.round(fontSize * 0.55);
+      const tPadY = Math.round(fontSize * 0.34);
+      let tw = ann.text.length * fontSize * 0.6;
+      if (ctx) {
+        ctx.save();
+        ctx.font = `700 ${fontSize}px -apple-system, BlinkMacSystemFont, "SF Pro Display", Inter, sans-serif`;
+        tw = ctx.measureText(ann.text).width;
+        ctx.restore();
+      }
+      const boxW = tw + tPadX * 2;
+      const boxH = fontSize + tPadY * 2;
+      const tx = toFrameX(ann.points[0].x);
+      const ty = toFrameY(ann.points[0].y);
+      const pad = Math.round(6 * resolutionScale);
+      if (
+        canvasX >= tx - tPadX - pad &&
+        canvasX <= tx - tPadX + boxW + pad &&
+        canvasY >= ty - boxH / 2 - pad &&
+        canvasY <= ty + boxH / 2 + pad
+      ) {
+        return ann;
+      }
+    }
+    return null;
+  };
+
   const commitTextDraft = () => {
     if (!textDraft) return;
     const txt = textDraft.value.trim();
-    if (txt) {
+    if (textDraft.editId) {
+      if (txt) {
+        updateAnnotation(textDraft.editId, { text: txt });
+        showToast('Updated text callout');
+      } else {
+        deleteAnnotation(textDraft.editId);
+        showToast('Removed empty text callout');
+      }
+    } else if (txt) {
       const totalMs = Math.max(1000, getTotalTimelineDurationMs(clips));
       const startMs = Math.max(0, Math.round(currentTimeMs));
       const endMs = Math.min(totalMs, startMs + 3500);
@@ -710,12 +920,41 @@ export const EditorView: React.FC = () => {
         points: [{ x: textDraft.normX, y: textDraft.normY }],
         text: txt,
       });
-      showToast('Added text callout');
+      showToast('Added text callout — hover & drag anytime to reposition');
     }
     setTextDraft(null);
   };
 
   const handleCanvasPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    // Allow grabbing & dragging placed Text callouts immediately in BOTH Select and Text modes!
+    if ((activeDrawTool === 'select' || activeDrawTool === 'text') && resolvedNow?.kind === 'video') {
+      const hitText = hitTestTextAnnotation(e);
+      if (hitText && hitText.points[0]) {
+        e.preventDefault();
+        e.stopPropagation();
+        setIsPlaying(false);
+        setSelectedAnnotationId(hitText.id);
+        const pt = canvasEventToVideoNorm(e);
+        draggingAnnotationRef.current = {
+          id: hitText.id,
+          offsetX: pt.x - hitText.points[0].x,
+          offsetY: pt.y - hitText.points[0].y,
+          liveX: hitText.points[0].x,
+          liveY: hitText.points[0].y,
+          moved: false,
+        };
+        setDraggingAnnotationId(hitText.id);
+        hoveredAnnotationIdRef.current = hitText.id;
+        setHoveredAnnotationId(hitText.id);
+        try {
+          e.currentTarget.setPointerCapture(e.pointerId);
+        } catch {
+          // Ignore
+        }
+        return;
+      }
+    }
+
     if (activeDrawTool !== 'select' && resolvedNow?.kind === 'video') {
       setIsPlaying(false);
       const pt = canvasEventToVideoNorm(e);
@@ -760,10 +999,26 @@ export const EditorView: React.FC = () => {
       updateZoomBlock(selectedBlock.id, { x: pt.x, y: pt.y });
       return;
     }
+    if (selectedAnnotationId) {
+      setSelectedAnnotationId(null);
+    }
     setIsPlaying(!isPlaying);
   };
 
   const handleCanvasPointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (draggingAnnotationRef.current) {
+      const drag = draggingAnnotationRef.current;
+      const pt = canvasEventToVideoNorm(e);
+      const nx = Math.max(0.02, Math.min(0.96, Number((pt.x - drag.offsetX).toFixed(4))));
+      const ny = Math.max(0.04, Math.min(0.96, Number((pt.y - drag.offsetY).toFixed(4))));
+      if (Math.hypot(nx - drag.liveX, ny - drag.liveY) >= 0.002) {
+        drag.moved = true;
+      }
+      drag.liveX = nx;
+      drag.liveY = ny;
+      return;
+    }
+
     if (draftAnnotationRef.current) {
       const pt = canvasEventToVideoNorm(e);
       const draft = draftAnnotationRef.current;
@@ -784,12 +1039,37 @@ export const EditorView: React.FC = () => {
       return;
     }
 
-    if (!isAimDragging || !aimMode || !selectedBlock) return;
-    const pt = canvasEventToNormalized(e);
-    updateZoomBlock(selectedBlock.id, { x: pt.x, y: pt.y });
+    if (isAimDragging && aimMode && selectedBlock) {
+      const pt = canvasEventToNormalized(e);
+      updateZoomBlock(selectedBlock.id, { x: pt.x, y: pt.y });
+      return;
+    }
+
+    // Hover feedback for draggable placed Text callouts
+    if (activeDrawTool === 'select' || activeDrawTool === 'text') {
+      const hit = hitTestTextAnnotation(e);
+      const nextId = hit?.id ?? null;
+      if (nextId !== hoveredAnnotationIdRef.current) {
+        hoveredAnnotationIdRef.current = nextId;
+        setHoveredAnnotationId(nextId);
+      }
+    } else if (hoveredAnnotationIdRef.current) {
+      hoveredAnnotationIdRef.current = null;
+      setHoveredAnnotationId(null);
+    }
   };
 
   const handleCanvasPointerUp = () => {
+    if (draggingAnnotationRef.current) {
+      const drag = draggingAnnotationRef.current;
+      draggingAnnotationRef.current = null;
+      setDraggingAnnotationId(null);
+      if (drag.moved) {
+        updateAnnotation(drag.id, { points: [{ x: drag.liveX, y: drag.liveY }] });
+      }
+      return;
+    }
+
     if (draftAnnotationRef.current) {
       const finished = draftAnnotationRef.current;
       draftAnnotationRef.current = null;
@@ -826,6 +1106,23 @@ export const EditorView: React.FC = () => {
   };
 
   const handleCanvasDoubleClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    // Double-click any placed text callout to edit it in-place
+    const hitText = hitTestTextAnnotation(e);
+    if (hitText && hitText.points[0]) {
+      e.preventDefault();
+      const pt = canvasEventToVideoNorm(e);
+      setIsPlaying(false);
+      setTextDraft({
+        canvasPctX: pt.pctX,
+        canvasPctY: pt.pctY,
+        normX: hitText.points[0].x,
+        normY: hitText.points[0].y,
+        value: hitText.text || '',
+        openedAt: performance.now(),
+        editId: hitText.id,
+      });
+      return;
+    }
     if (activeDrawTool !== 'select') return;
     if (resolvedNow?.kind !== 'video' || !resolvedNow.clip.isPrimaryRecording) return;
     const pt = canvasEventToNormalized(e);
@@ -1121,6 +1418,27 @@ export const EditorView: React.FC = () => {
         />
       ))}
 
+      {/* Hidden live preview <audio> pool for Punch-In Voiceovers & Looping Background Music */}
+      {voiceovers.map((vo) => (
+        <audio
+          key={vo.id}
+          ref={(el) => {
+            if (el) voiceoverElsRef.current.set(vo.id, el);
+            else voiceoverElsRef.current.delete(vo.id);
+          }}
+          src={vo.audioUrl}
+          preload="auto"
+        />
+      ))}
+      {style.audio?.bgMusicUrl && (
+        <audio
+          ref={bgMusicElRef}
+          src={style.audio.bgMusicUrl}
+          loop
+          preload="auto"
+        />
+      )}
+
       {/* Guided 3-Step Workflow Header */}
       <WorkflowHeader
         activeStep={showExport ? 'export' : 'edit'}
@@ -1138,81 +1456,85 @@ export const EditorView: React.FC = () => {
             value={projectName}
             onChange={(e) => setProjectName(e.target.value)}
             aria-label="Project title"
-            className="w-44 rounded-lg border border-transparent bg-white/5 px-2.5 py-1 text-xs font-semibold text-zinc-100 outline-none transition focus:border-[#ff5e3a]/60 focus:bg-black/60"
+            className="w-36 rounded-lg border border-transparent bg-white/5 px-2.5 py-1 text-xs font-semibold text-zinc-100 outline-none transition focus:border-[#ff5e3a]/60 focus:bg-black/60 lg:w-44"
           />
         }
         rightExtra={
           <>
-            <button
-              onClick={() => {
-                useEditorStore.temporal.getState().undo();
-                showToast('Undid last change');
-              }}
-              title="Undo (Cmd+Z)"
-              className="rounded-full border border-white/10 bg-white/5 p-1.5 text-zinc-300 transition active:scale-90 hover:bg-white/10 hover:text-white"
-            >
-              <Undo2 className="h-3.5 w-3.5" />
-            </button>
-            <button
-              onClick={() => {
-                useEditorStore.temporal.getState().redo();
-                showToast('Redid last change');
-              }}
-              title="Redo (Cmd+Shift+Z)"
-              className="rounded-full border border-white/10 bg-white/5 p-1.5 text-zinc-300 transition active:scale-90 hover:bg-white/10 hover:text-white"
-            >
-              <Redo2 className="h-3.5 w-3.5" />
-            </button>
+            <div className="flex shrink-0 items-center gap-0.5 rounded-full border border-white/10 bg-white/[0.04] p-0.5">
+              <button
+                onClick={() => {
+                  useEditorStore.temporal.getState().undo();
+                  showToast('Undid last change');
+                }}
+                title="Undo (⌘Z)"
+                className="rounded-full p-1.5 text-zinc-300 transition active:scale-90 hover:bg-white/10 hover:text-white"
+              >
+                <Undo2 className="h-3.5 w-3.5" />
+              </button>
+              <button
+                onClick={() => {
+                  useEditorStore.temporal.getState().redo();
+                  showToast('Redid last change');
+                }}
+                title="Redo (⌘⇧Z)"
+                className="rounded-full p-1.5 text-zinc-300 transition active:scale-90 hover:bg-white/10 hover:text-white"
+              >
+                <Redo2 className="h-3.5 w-3.5" />
+              </button>
+            </div>
 
-            <button
-              data-testid="open-command-palette-btn"
-              onClick={() => setShowPalette(true)}
-              title="Command Palette (Cmd+K)"
-              className="flex items-center gap-1 rounded-full border border-white/10 bg-white/5 px-2.5 py-1.5 text-[11px] font-semibold text-zinc-300 transition active:scale-95 hover:bg-white/10 hover:text-white"
-            >
-              <Command className="h-3 w-3 text-[#ff8c1a]" />K
-            </button>
+            <div className="flex shrink-0 items-center gap-0.5 rounded-full border border-white/10 bg-white/[0.04] p-0.5">
+              <button
+                data-testid="open-command-palette-btn"
+                onClick={() => setShowPalette(true)}
+                title="Command Palette (⌘K)"
+                className="flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-2 py-1 text-[11px] font-semibold text-zinc-300 transition active:scale-95 hover:bg-white/10 hover:text-white"
+              >
+                <Command className="h-3 w-3 text-[#ff8c1a]" />K
+              </button>
 
-            <button
-              data-testid="open-voiceflow-btn"
-              onClick={() => setShowVoiceFlow(true)}
-              title="VoiceFlow Dictation & Custom Glossary (Cmd+Shift+D)"
-              className="rounded-full border border-white/10 bg-white/5 p-1.5 text-zinc-300 transition active:scale-90 hover:bg-white/10 hover:text-white"
-            >
-              <Mic className="h-3.5 w-3.5 text-[#ff7b54]" />
-            </button>
+              <button
+                data-testid="open-voiceflow-btn"
+                onClick={() => setShowVoiceFlow(true)}
+                title="VoiceFlow Dictation & Custom Glossary (⌘⇧D)"
+                className="rounded-full p-1.5 text-zinc-300 transition active:scale-90 hover:bg-white/10 hover:text-white"
+              >
+                <Mic className="h-3.5 w-3.5 text-[#ff7b54]" />
+              </button>
 
-            <button
-              data-testid="open-screenshot-studio-btn"
-              onClick={() => {
-                const url = canvasRef.current?.toDataURL('image/png') ?? null;
-                setScreenshotSeed(url);
-                setShowScreenshot(true);
-              }}
-              title="Markup Current Frame as Screenshot (Cmd+C / Cmd+S)"
-              className="rounded-full border border-white/10 bg-white/5 p-1.5 text-zinc-300 transition active:scale-90 hover:bg-white/10 hover:text-white"
-            >
-              <Camera className="h-3.5 w-3.5" />
-            </button>
+              <button
+                data-testid="open-screenshot-studio-btn"
+                onClick={() => {
+                  const url = canvasRef.current?.toDataURL('image/png') ?? null;
+                  setScreenshotSeed(url);
+                  setShowScreenshot(true);
+                }}
+                title="Markup Current Frame as Screenshot (⌘C / ⌘S)"
+                className="rounded-full p-1.5 text-zinc-300 transition active:scale-90 hover:bg-white/10 hover:text-white"
+              >
+                <Camera className="h-3.5 w-3.5" />
+              </button>
 
-            <button
-              onClick={() => void handleExportMcpBundle()}
-              title="Export telemetry & timeline JSON bundle"
-              className="flex items-center gap-1.5 rounded-full border border-white/10 bg-white/5 px-3 py-1.5 text-xs font-medium text-zinc-300 transition active:scale-95 hover:bg-white/10 hover:text-white"
-            >
-              <Braces className="h-3.5 w-3.5 text-[#14f195]" />
-              JSON
-            </button>
+              <button
+                onClick={() => void handleExportMcpBundle()}
+                title="Export telemetry & timeline JSON bundle"
+                className="flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-2 py-1 text-[11px] font-medium text-zinc-300 transition active:scale-95 hover:bg-white/10 hover:text-white"
+              >
+                <Braces className="h-3 w-3 text-[#14f195]" />
+                <span className="hidden xl:inline">JSON</span>
+              </button>
+            </div>
 
             <button
               onClick={() => {
                 setIsPlaying(false);
                 setShowExport(true);
               }}
-              className="flex items-center gap-1.5 rounded-full bg-gradient-to-r from-[#ff5e3a] to-[#ff8c1a] px-4 py-1.5 text-xs font-bold text-white shadow-[0_6px_20px_rgba(255,94,58,0.35)] transition active:scale-95 hover:brightness-110"
+              className="flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-gradient-to-r from-[#ff5e3a] to-[#ff8c1a] px-4 py-1.5 text-xs font-bold text-white shadow-[0_6px_20px_rgba(255,94,58,0.35)] transition active:scale-95 hover:brightness-110"
             >
               <Download className="h-3.5 w-3.5" />
-              Export MP4
+              Export
             </button>
           </>
         }
@@ -1412,11 +1734,17 @@ export const EditorView: React.FC = () => {
                 onPointerLeave={handleCanvasPointerUp}
                 onDoubleClick={handleCanvasDoubleClick}
                 className={`h-full w-full rounded-2xl border border-white/10 shadow-[0_24px_70px_rgba(0,0,0,0.75)] transition ${
-                  activeDrawTool !== 'select'
-                    ? 'cursor-crosshair ring-2 ring-amber-400/50'
-                    : aimMode
-                      ? 'cursor-crosshair ring-2 ring-[#14f195]/50'
-                      : 'cursor-pointer'
+                  draggingAnnotationId
+                    ? 'cursor-grabbing ring-2 ring-[#14f195]/60'
+                    : hoveredAnnotationId
+                      ? 'cursor-grab'
+                      : activeDrawTool === 'text'
+                        ? 'cursor-text ring-2 ring-amber-400/50'
+                        : activeDrawTool !== 'select'
+                          ? 'cursor-crosshair ring-2 ring-amber-400/50'
+                          : aimMode
+                            ? 'cursor-crosshair ring-2 ring-[#14f195]/50'
+                            : 'cursor-pointer'
                 }`}
               />
 
@@ -1457,7 +1785,7 @@ export const EditorView: React.FC = () => {
                     onClick={commitTextDraft}
                     className="rounded-full bg-[#30d158] px-2 py-0.5 text-[10px] font-bold text-zinc-950 hover:brightness-110"
                   >
-                    Add
+                    {textDraft.editId ? 'Save' : 'Add'}
                   </button>
                   <button
                     type="button"

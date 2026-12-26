@@ -205,6 +205,7 @@ export const RecorderView: React.FC<RecorderViewProps> = ({ onOpenProject }) => 
   const [toast, setToast] = useState<string | null>(null);
   const [screenshotOpen, setScreenshotOpen] = useState(false);
   const [voiceFlowOpen, setVoiceFlowOpen] = useState(false);
+  const [voiceFlowAutoStart, setVoiceFlowAutoStart] = useState(false);
   const [liveScriptEnabled, setLiveScriptEnabled] = useState(false);
   const [screenshotSeed, setScreenshotSeed] = useState<string | null>(null);
   const [pendingRecovery, setPendingRecovery] = useState<RecoveredRecording | null>(null);
@@ -249,9 +250,21 @@ export const RecorderView: React.FC<RecorderViewProps> = ({ onOpenProject }) => 
 
   useEffect(() => {
     if (!extCtx.isExtension || window.electronAPI) return undefined;
-    const session = createExtensionTelemetrySession(extCtx.targetTabId, (tick) => {
-      telemetryTickRef.current = tick;
-    });
+    const session = createExtensionTelemetrySession(
+      extCtx.targetTabId,
+      (tick) => {
+        telemetryTickRef.current = tick;
+      },
+      (cmd, payload) => {
+        if (cmd === 'toggle-mic' && typeof payload?.enabled === 'boolean') {
+          micEnabledRef.current = payload.enabled;
+          setMicEnabled(payload.enabled);
+          if (micTrackRef.current) micTrackRef.current.enabled = payload.enabled;
+          return;
+        }
+        handleOverlayCommandRef.current(cmd);
+      },
+    );
     extTelemetryRef.current = session;
     return () => {
       session.dispose();
@@ -633,6 +646,7 @@ export const RecorderView: React.FC<RecorderViewProps> = ({ onOpenProject }) => 
     try {
       const qs = new URLSearchParams(window.location.search);
       if (qs.get('mode') === 'voiceflow') {
+        setVoiceFlowAutoStart(qs.get('autostart') === '1');
         setVoiceFlowOpen(true);
       } else if (qs.get('mode') === 'screenshot') {
         const extChrome = (window as unknown as { chrome?: { storage?: { local?: { get: (k: string, cb: (r: Record<string, string>) => void) => void; remove: (k: string) => void } } } }).chrome;
@@ -927,6 +941,7 @@ export const RecorderView: React.FC<RecorderViewProps> = ({ onOpenProject }) => 
           screenVideoUrl: instantScreenBlobUrl,
           webcamVideoUrl: instantWebcamBlobUrl,
           transcript: capturedTranscript,
+          autoTranscribe: liveScriptEnabled && (!capturedTranscript || capturedTranscript.length === 0),
         });
       } else {
         onOpenProject({
@@ -938,6 +953,7 @@ export const RecorderView: React.FC<RecorderViewProps> = ({ onOpenProject }) => 
           webcamVideoUrl: instantWebcamBlobUrl,
           telemetry,
           transcript: capturedTranscript,
+          autoTranscribe: liveScriptEnabled && (!capturedTranscript || capturedTranscript.length === 0),
         });
       }
     } catch (err) {
@@ -1146,8 +1162,14 @@ export const RecorderView: React.FC<RecorderViewProps> = ({ onOpenProject }) => 
         }
       }
 
-      // 4. Optional 3-2-1 countdown right inside the floating overlay pill
+      // 4. Optional 3-2-1 countdown right inside the floating overlay pill (and on the recorded tab in Chrome Extension!)
       if (countdownEnabled) {
+        if (!window.electronAPI && extTelemetryRef.current) {
+          extTelemetryRef.current.notifyCountdown(3, {
+            micEnabled: micEnabledRef.current,
+            webcamEnabled,
+          });
+        }
         await new Promise<void>((resolve, reject) => {
           let count = 3;
           pushOverlayState({
@@ -1243,12 +1265,14 @@ export const RecorderView: React.FC<RecorderViewProps> = ({ onOpenProject }) => 
       } else if (extTelemetryRef.current) {
         extTelemetryRef.current.start(Date.now(), {
           focusTargetTab: extCtx.canTrackClicks && extCtx.mode === 'tab',
+          micEnabled: micEnabledRef.current,
+          webcamEnabled,
         });
       }
 
       recordStartPerfRef.current = performance.now();
       liveTranscriptRef.current = [];
-      if (liveScriptEnabled && micEnabled) {
+      if (liveScriptEnabled && micEnabled && !window.electronAPI) {
         const vf = loadVoiceFlowSettings();
         const speechCtrl = createLiveSpeechController({
           language: vf.language,
@@ -1474,76 +1498,19 @@ export const RecorderView: React.FC<RecorderViewProps> = ({ onOpenProject }) => 
               className="hidden"
               onChange={handleImportFile}
             />
-            {isElectron && (
-              <button
-                onClick={() => void togglePreviewOverlay()}
-                className={`flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition active:scale-95 ${
-                  previewOverlayOpen
-                    ? 'border-[#14f195]/50 bg-[#14f195]/15 text-[#14f195]'
-                    : 'border-white/10 bg-white/5 text-zinc-300 hover:bg-white/10 hover:text-white'
-                }`}
-                title="Open the real always-on-top floating recording overlay HUD"
-              >
-                <Layers className="h-3.5 w-3.5" />
-                {previewOverlayOpen ? 'Hide Overlay' : 'Test Floating Overlay'}
-              </button>
-            )}
-            <button
-              data-testid="recorder-voiceflow-btn"
-              onClick={() => setVoiceFlowOpen(true)}
-              title="VoiceFlow Dictation & Custom Vocabulary Glossary (Cmd+Shift+D)"
-              className="flex items-center gap-1.5 rounded-full border border-[#ff7b54]/35 bg-[#ff5e3a]/12 px-3 py-1.5 text-xs font-semibold text-[#ffbb99] transition active:scale-95 hover:bg-[#ff5e3a]/22 hover:text-white"
-            >
-              <Mic className="h-3.5 w-3.5 text-[#ff7b54]" />
-              VoiceFlow
-            </button>
-            <button
-              data-testid="recorder-screenshot-btn"
-              onClick={async () => {
-                try {
-                  if (window.electronAPI?.captureDesktopScreenshot) {
-                    const shot = await window.electronAPI.captureDesktopScreenshot();
-                    setScreenshotSeed(shot?.dataUrl ?? null);
-                  } else {
-                    setScreenshotSeed(null);
-                  }
-                } catch {
-                  setScreenshotSeed(null);
-                }
-                setScreenshotOpen(true);
-              }}
-              title="Capture or Paste Screenshot with Studio Markup (Arrows, Blur, Wallpaper, Cmd+C)"
-              className="flex items-center gap-1.5 rounded-full border border-white/10 bg-white/5 px-3 py-1.5 text-xs font-medium text-zinc-300 transition active:scale-95 hover:bg-white/10 hover:text-white"
-            >
-              <Camera className="h-3.5 w-3.5 text-sky-400" />
-              Screenshot
-            </button>
-            <button
-              data-testid="recorder-teleprompter-btn"
-              onClick={() => setTeleprompterOpen((v) => !v)}
-              title="Toggle Speaker Notes Teleprompter"
-              className={`flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition active:scale-95 ${
-                teleprompterOpen
-                  ? 'border-[#14f195]/50 bg-[#14f195]/15 text-[#14f195]'
-                  : 'border-white/10 bg-white/5 text-zinc-300 hover:bg-white/10 hover:text-white'
-              }`}
-            >
-              <FileText className="h-3.5 w-3.5" />
-              Notes
-            </button>
             <button
               onClick={() => fileInputRef.current?.click()}
-              className="flex items-center gap-1.5 rounded-full border border-white/10 bg-white/5 px-3 py-1.5 text-xs font-medium text-zinc-300 transition active:scale-95 hover:bg-white/10 hover:text-white"
+              className="flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-white/10 bg-white/5 px-3 py-1.5 text-xs font-medium text-zinc-200 transition active:scale-95 hover:bg-white/10 hover:text-white"
             >
               <Upload className="h-3.5 w-3.5" />
-              Import Video
+              Import
             </button>
             <button
               onClick={() => onOpenProject(createSyntheticDemoProject())}
-              className="flex items-center gap-1.5 rounded-full border border-[#ff7b54]/40 bg-[#ff5e3a]/15 px-3.5 py-1.5 text-xs font-semibold text-[#ffaa85] transition active:scale-95 hover:bg-[#ff5e3a]/25 hover:text-white"
+              className="flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-[#ff7b54]/40 bg-[#ff5e3a]/15 px-3.5 py-1.5 text-xs font-semibold text-[#ffaa85] transition active:scale-95 hover:bg-[#ff5e3a]/25 hover:text-white"
             >
               <Sparkles className="h-3.5 w-3.5" />
-              Try Interactive Demo
+              Interactive Demo
             </button>
           </>
         }
@@ -1551,7 +1518,7 @@ export const RecorderView: React.FC<RecorderViewProps> = ({ onOpenProject }) => 
 
       <div className="flex flex-1 overflow-hidden">
         {/* Main Capture Stage */}
-        <main className="flex flex-1 flex-col overflow-y-auto p-6">
+        <main className="flex flex-1 flex-col overflow-y-auto p-5">
           {/* Crash-Safe Interrupted Recording Recovery Banner */}
           {pendingRecovery && (
             <div
@@ -1672,101 +1639,80 @@ export const RecorderView: React.FC<RecorderViewProps> = ({ onOpenProject }) => 
             </div>
           )}
 
-          {/* macOS Screen Recording Permission Banner (prevents black-screen full-display captures!) */}
+          {/* macOS Screen Recording Permission Banner (calm Apple HIG alert card) */}
           {screenBannerVisible && (
-            <div className="mb-4 flex items-center justify-between gap-3 rounded-2xl border border-red-500/35 bg-red-500/12 px-4 py-3 text-xs text-red-100">
-              <div className="flex items-start gap-3">
+            <div className="mb-4 flex items-center justify-between gap-4 rounded-2xl border border-red-500/28 bg-red-500/[0.08] px-4 py-3 text-xs text-red-100">
+              <div className="flex min-w-0 items-start gap-3">
                 <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-red-400" />
-                <div>
-                  <span className="font-bold text-white">
-                    macOS Screen Recording Permission Required (Status: {screenPermission})
-                  </span>
-                  <p className="mt-0.5 text-red-200/85">
-                    Required for live screen &amp; window thumbnails (or click{' '}
-                    <span className="font-semibold text-white">Record via macOS Picker</span> below
-                    to capture immediately). Open Settings, enable{' '}
+                <div className="min-w-0">
+                  <div className="font-semibold text-white">
+                    Screen Recording Permission Needed
+                  </div>
+                  <p className="mt-0.5 leading-relaxed text-red-200/80">
+                    Enable{' '}
                     <span className="font-semibold text-white">
                       {appIsPackaged ? 'ScreenCraft' : 'your Terminal / IDE'}
-                    </span>
-                    , then{' '}
-                    {appIsPackaged ? (
-                      <>
-                        click <span className="font-semibold text-white">Quit &amp; Relaunch</span>
-                      </>
-                    ) : (
-                      <>
-                        <span className="font-semibold text-white">
-                          quit &amp; reopen your Terminal / IDE
-                        </span>
-                      </>
-                    )}{' '}
-                    (macOS only applies this after a restart).
+                    </span>{' '}
+                    in System Settings &rarr; Privacy &amp; Security, then{' '}
+                    {appIsPackaged ? 'relaunch' : 'reopen your terminal'} — or record immediately
+                    using <span className="font-medium text-white">macOS Picker</span> below.
                   </p>
                   {appIsPackaged && (
-                    <p className="mt-1 text-red-200/75">
-                      Already toggled ON? Toggling off/on does not refresh macOS&apos;s cached
-                      signature for rebuilt apps: select ScreenCraft, click{' '}
-                      <span className="font-semibold text-white">−</span> to remove the old entry,
-                      click <span className="font-semibold text-white">+</span> to add{' '}
-                      <code className="rounded bg-black/35 px-1 py-0.5 font-mono text-[10px] text-white">
-                        {isInApplicationsFolder ? '/Applications/ScreenCraft.app' : appBundlePath || '/Applications/ScreenCraft.app'}
-                      </code>
-                      , then relaunch.
-                    </p>
+                    <details className="mt-1 text-[11px] text-red-200/70">
+                      <summary className="cursor-pointer font-medium text-red-200/90 hover:text-white">
+                        Already toggled ON? View macOS reset tip
+                      </summary>
+                      <p className="mt-1 leading-relaxed">
+                        In System Settings, select ScreenCraft, click <strong>&minus;</strong> to
+                        remove the cached entry, click <strong>+</strong> to add{' '}
+                        <code className="rounded bg-black/35 px-1 py-0.5 font-mono text-[10px] text-white">
+                          {isInApplicationsFolder
+                            ? '/Applications/ScreenCraft.app'
+                            : appBundlePath || '/Applications/ScreenCraft.app'}
+                        </code>
+                        , then click Quit &amp; Relaunch.
+                      </p>
+                    </details>
                   )}
                 </div>
               </div>
               <div className="flex shrink-0 items-center gap-2">
                 <button
                   onClick={() => void window.electronAPI?.openPrivacySettings('screen')}
-                  className="rounded-full bg-red-500 px-3.5 py-1.5 text-xs font-bold text-white shadow transition active:scale-95 hover:bg-red-400"
+                  className="whitespace-nowrap rounded-full bg-red-500 px-3.5 py-1.5 text-xs font-semibold text-white shadow transition active:scale-95 hover:bg-red-400"
                 >
-                  Enable in Settings
+                  Open Settings
                 </button>
                 {appIsPackaged && (
                   <button
                     onClick={() => void window.electronAPI?.relaunchApp()}
-                    className="rounded-full border border-red-400/40 bg-red-500/20 px-3.5 py-1.5 text-xs font-semibold text-red-100 transition active:scale-95 hover:bg-red-500/30"
+                    className="whitespace-nowrap rounded-full border border-red-400/35 bg-red-500/15 px-3 py-1.5 text-xs font-medium text-red-100 transition active:scale-95 hover:bg-red-500/25"
                   >
-                    Quit &amp; Relaunch
+                    Relaunch
                   </button>
                 )}
               </div>
             </div>
           )}
 
-          {/* Accessibility / Error notices */}
+          {/* Accessibility notice (calm compact banner) */}
           {accessibilityBannerVisible && (
-            <div className="mb-4 flex items-center justify-between gap-3 rounded-2xl border border-amber-500/25 bg-amber-500/8 px-4 py-3 text-xs text-amber-200">
-              <div className="flex items-start gap-3">
+            <div className="mb-4 flex items-center justify-between gap-4 rounded-2xl border border-amber-500/22 bg-amber-500/[0.07] px-4 py-2.5 text-xs text-amber-200">
+              <div className="flex min-w-0 items-start gap-2.5">
                 <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
-                <div>
+                <div className="min-w-0">
                   <span className="font-semibold text-amber-100">
                     Enable Accessibility for Automatic Click Zooms
                   </span>
                   <p className="mt-0.5 text-amber-200/75">
-                    Allow {appIsPackaged ? 'ScreenCraft' : 'your Terminal / IDE'} in{' '}
-                    <span className="font-medium text-white">
-                      System Settings → Privacy &amp; Security → Accessibility
-                    </span>{' '}
-                    so global 60 Hz cursor clicks trigger auto-zoom blocks automatically.
+                    Allow {appIsPackaged ? 'ScreenCraft' : 'your Terminal / IDE'} under System
+                    Settings &rarr; Privacy &amp; Security &rarr; Accessibility for 60 Hz auto-zoom.
                   </p>
-                  {appIsPackaged && (
-                    <p className="mt-1 text-amber-200/65">
-                      Already ON after an update? Remove the old ScreenCraft row with{' '}
-                      <span className="font-semibold text-white">−</span> and re-add{' '}
-                      <code className="rounded bg-black/35 px-1 py-0.5 font-mono text-[10px] text-white">
-                        {isInApplicationsFolder ? '/Applications/ScreenCraft.app' : appBundlePath || '/Applications/ScreenCraft.app'}
-                      </code>{' '}
-                      with <span className="font-semibold text-white">+</span> (updates live, no
-                      relaunch needed).
-                    </p>
-                  )}
                 </div>
               </div>
               <button
                 onClick={() => void window.electronAPI?.openPrivacySettings('accessibility')}
-                className="shrink-0 rounded-full border border-amber-400/40 bg-amber-500/20 px-3.5 py-1.5 text-xs font-semibold text-amber-100 transition active:scale-95 hover:bg-amber-500/30"
+                className="shrink-0 whitespace-nowrap rounded-full border border-amber-400/35 bg-amber-500/15 px-3.5 py-1.5 text-xs font-semibold text-amber-100 transition active:scale-95 hover:bg-amber-500/25"
               >
                 Open Settings
               </button>
@@ -1847,23 +1793,84 @@ export const RecorderView: React.FC<RecorderViewProps> = ({ onOpenProject }) => 
               </div>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {/* Studio Quick Tools (clean Apple HIG utility pills — keeps window titlebar serene!) */}
+              <div className="flex items-center gap-1 rounded-full border border-white/8 bg-white/[0.03] p-1">
+                <button
+                  data-testid="recorder-voiceflow-btn"
+                  onClick={() => setVoiceFlowOpen(true)}
+                  title="VoiceFlow Dictation & Custom Vocabulary Glossary (⌘⇧D)"
+                  className="flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium text-[#ffbb99] transition active:scale-95 hover:bg-[#ff5e3a]/18 hover:text-white"
+                >
+                  <Mic className="h-3.5 w-3.5 text-[#ff7b54]" />
+                  VoiceFlow
+                </button>
+                <button
+                  data-testid="recorder-screenshot-btn"
+                  onClick={async () => {
+                    try {
+                      if (window.electronAPI?.captureDesktopScreenshot) {
+                        const shot = await window.electronAPI.captureDesktopScreenshot();
+                        setScreenshotSeed(shot?.dataUrl ?? null);
+                      } else {
+                        setScreenshotSeed(null);
+                      }
+                    } catch {
+                      setScreenshotSeed(null);
+                    }
+                    setScreenshotOpen(true);
+                  }}
+                  title="Capture or Paste Screenshot with Studio Markup (⌘⇧6)"
+                  className="flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium text-zinc-300 transition active:scale-95 hover:bg-white/10 hover:text-white"
+                >
+                  <Camera className="h-3.5 w-3.5 text-sky-400" />
+                  Screenshot
+                </button>
+                <button
+                  data-testid="recorder-teleprompter-btn"
+                  onClick={() => setTeleprompterOpen((v) => !v)}
+                  title="Toggle Speaker Notes Teleprompter"
+                  className={`flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium transition active:scale-95 ${
+                    teleprompterOpen
+                      ? 'bg-[#14f195]/18 text-[#14f195]'
+                      : 'text-zinc-300 hover:bg-white/10 hover:text-white'
+                  }`}
+                >
+                  <FileText className="h-3.5 w-3.5" />
+                  Notes
+                </button>
+                {isElectron && (
+                  <button
+                    onClick={() => void togglePreviewOverlay()}
+                    title="Preview always-on-top floating recording overlay HUD"
+                    className={`flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium transition active:scale-95 ${
+                      previewOverlayOpen
+                        ? 'bg-[#14f195]/18 text-[#14f195]'
+                        : 'text-zinc-400 hover:bg-white/10 hover:text-white'
+                    }`}
+                  >
+                    <Layers className="h-3.5 w-3.5" />
+                    <span className="hidden xl:inline">{previewOverlayOpen ? 'Hide HUD' : 'HUD'}</span>
+                  </button>
+                )}
+              </div>
+
               {captureMode === 'region' && (
                 <button
                   onClick={() => void handleSelectCustomRegion()}
-                  className="flex items-center gap-1.5 rounded-full border border-[#ff7b54]/45 bg-[#ff5e3a]/15 px-3.5 py-1 text-xs font-semibold text-[#ffaa85] transition active:scale-95 hover:bg-[#ff5e3a]/25 hover:text-white"
+                  className="flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-[#ff7b54]/45 bg-[#ff5e3a]/15 px-3 py-1.5 text-xs font-semibold text-[#ffaa85] transition active:scale-95 hover:bg-[#ff5e3a]/25 hover:text-white"
                 >
                   <Crop className="h-3.5 w-3.5" />
-                  {customRegion ? 'Redraw Area' : 'Select Area on Screen'}
+                  {customRegion ? 'Redraw Area' : 'Select Area'}
                 </button>
               )}
               {isElectron && (
                 <button
                   onClick={() => void refreshPermissionsAndSources()}
-                  className="flex items-center gap-1.5 rounded-full border border-white/8 bg-white/5 px-3 py-1 text-xs text-zinc-300 transition active:scale-95 hover:bg-white/10 hover:text-white"
+                  title="Refresh screens & windows"
+                  className="flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-white/8 bg-white/5 px-2.5 py-1.5 text-xs text-zinc-300 transition active:scale-95 hover:bg-white/10 hover:text-white"
                 >
                   <RefreshCw className={`h-3.5 w-3.5 ${loadingSources ? 'animate-spin' : ''}`} />
-                  Refresh
                 </button>
               )}
             </div>
@@ -2011,7 +2018,7 @@ export const RecorderView: React.FC<RecorderViewProps> = ({ onOpenProject }) => 
                     })}
                   </div>
                 ) : (
-                  <div className="studio-card flex min-h-[260px] flex-col items-center justify-center rounded-2xl p-8 text-center">
+                  <div className="studio-card flex min-h-[210px] flex-col items-center justify-center rounded-2xl p-6 text-center">
                     <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-[#ff5e3a]/15 text-[#ff7b54] ring-1 ring-[#ff5e3a]/30">
                       <Monitor className="h-6 w-6" />
                     </div>
@@ -2132,9 +2139,26 @@ export const RecorderView: React.FC<RecorderViewProps> = ({ onOpenProject }) => 
                   </button>
                 </div>
 
-                <div className="mt-5 rounded-xl border border-white/8 bg-black/35 px-4 py-2 text-[11px] text-zinc-400">
-                  Want <span className="font-semibold text-zinc-200">automatic click auto-zoom</span>{' '}
-                  across all desktop apps + native Custom Area dragger?{' '}
+                <div className="mt-5 flex flex-wrap items-center justify-center gap-x-2 gap-y-1 rounded-xl border border-white/8 bg-black/35 px-4 py-2 text-[11px] text-zinc-400">
+                  <span>1-Click Extension &amp; Native Desktop:</span>
+                  <a
+                    href="https://chromewebstore.google.com/detail/screencraft-%E2%80%94-auto-zoom-s/oaiailmbikpgncjjciikhebnmobbogbc"
+                    target="_blank"
+                    rel="noreferrer"
+                    className="font-semibold text-sky-300 underline decoration-sky-400/40 underline-offset-2 hover:text-white"
+                  >
+                    Chrome Web Store
+                  </a>
+                  <span>·</span>
+                  <a
+                    href="https://microsoftedge.microsoft.com/addons/detail/screencraft-%E2%80%94-free-autoz/ciincajpoacbahhonjgmejdjdodalkmb"
+                    target="_blank"
+                    rel="noreferrer"
+                    className="font-semibold text-[#14f195] underline decoration-[#14f195]/40 underline-offset-2 hover:text-white"
+                  >
+                    Edge Add-ons
+                  </a>
+                  <span>·</span>
                   <a
                     href={
                       (import.meta.env.VITE_RELEASES_URL as string | undefined) ||
@@ -2144,7 +2168,7 @@ export const RecorderView: React.FC<RecorderViewProps> = ({ onOpenProject }) => 
                     rel="noreferrer"
                     className="font-semibold text-[#ff9966] underline decoration-[#ff9966]/40 underline-offset-2 hover:text-white"
                   >
-                    Download Free Desktop App (Mac / Win / Linux)
+                    Desktop App (Mac / Win / Linux)
                   </a>
                 </div>
               </div>
@@ -2152,10 +2176,10 @@ export const RecorderView: React.FC<RecorderViewProps> = ({ onOpenProject }) => 
           </div>
 
           {/* Step B: Tactile Studio Control Dock */}
-          <div className="studio-card mt-5 rounded-3xl p-4">
-            <div className="flex flex-wrap items-center justify-between gap-4">
+          <div className="studio-card mt-3.5 rounded-3xl p-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-2.5">
               {/* Input Device Pills with live tactile meters & clean device pickers */}
-              <div className="flex flex-wrap items-center gap-2.5">
+              <div className="flex flex-wrap items-center gap-2">
                 {/* Mic pill + live equalizer + optional device selector */}
                 <div
                   className={`flex items-center rounded-2xl border transition ${
@@ -2284,11 +2308,19 @@ export const RecorderView: React.FC<RecorderViewProps> = ({ onOpenProject }) => 
                   <span>{countdownEnabled ? '3s Countdown' : 'Instant Start'}</span>
                 </button>
 
-                {/* Live Narration-to-Script pill (populates Script Cut Editor live while recording!) */}
+                {/* Live Narration-to-Script pill (populates Script Cut Editor live while recording or via Whisper on stop!) */}
                 <button
                   data-testid="live-script-toggle"
-                  onClick={() => setLiveScriptEnabled((v) => !v)}
-                  title="Transcribe your voice live during recording so Script Cut Editor & Captions are ready instantly on stop"
+                  onClick={() => {
+                    setLiveScriptEnabled((v) => {
+                      const next = !v;
+                      if (next && isElectron) {
+                        showToast('Auto-Captions On — On-Device Whisper will transcribe your narration on stop!');
+                      }
+                      return next;
+                    });
+                  }}
+                  title="Transcribe your voice live during recording (or automatically via local Whisper on stop) so Script Cut Editor & Captions are ready instantly"
                   className={`flex items-center gap-2 rounded-2xl border px-3.5 py-2.5 text-xs font-medium transition active:scale-95 ${
                     liveScriptEnabled
                       ? 'border-[#14f195]/45 bg-[#14f195]/14 text-white'
@@ -2490,7 +2522,11 @@ export const RecorderView: React.FC<RecorderViewProps> = ({ onOpenProject }) => 
       {/* VoiceFlow Dictation & Glossary Modal */}
       {voiceFlowOpen && (
         <VoiceFlowStudio
-          onClose={() => setVoiceFlowOpen(false)}
+          autoStart={voiceFlowAutoStart}
+          onClose={() => {
+            setVoiceFlowOpen(false);
+            setVoiceFlowAutoStart(false);
+          }}
           onSendToNotes={(txt) => {
             setTeleprompterText(txt);
             setTeleprompterOpen(true);

@@ -243,7 +243,15 @@ export const OverlayWindowApp: React.FC = () => {
   const [thickness, setThickness] = useState<StrokeThickness>('md');
   const [spotlightOn, setSpotlightOn] = useState(false);
   const [spotPos, setSpotPos] = useState<{ x: number; y: number }>({ x: 640, y: 360 });
-  const [textDraft, setTextDraft] = useState<{ x: number; y: number; value: string; openedAt: number } | null>(null);
+  const [textDraft, setTextDraft] = useState<{
+    x: number;
+    y: number;
+    value: string;
+    openedAt: number;
+    editId?: string;
+  } | null>(null);
+  const [hoveredTextId, setHoveredTextId] = useState<string | null>(null);
+  const [draggingTextId, setDraggingTextId] = useState<string | null>(null);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const liveStoreRef = useRef(new AnnotationStore());
@@ -251,6 +259,16 @@ export const OverlayWindowApp: React.FC = () => {
   const storeRef = presentBackdrop === 'board' ? boardStoreRef : liveStoreRef;
   const isDrawingRef = useRef(false);
   const isErasingRef = useRef(false);
+  const textDragRef = useRef<{
+    id: string;
+    startClientX: number;
+    startClientY: number;
+    origX: number;
+    origY: number;
+    moved: boolean;
+  } | null>(null);
+  const hoveredTextIdRef = useRef<string | null>(null);
+  const draggingTextIdRef = useRef<string | null>(null);
   const rafRef = useRef(0);
 
   const redraw = useCallback(() => {
@@ -261,7 +279,10 @@ export const OverlayWindowApp: React.FC = () => {
     const now = performance.now();
     const activeStore = presentBackdrop === 'board' ? boardStoreRef.current : liveStoreRef.current;
     activeStore.pruneExpired(now);
-    renderAnnotationsToCanvas(ctx, window.innerWidth, window.innerHeight, activeStore.getAllStrokes(), now);
+    renderAnnotationsToCanvas(ctx, window.innerWidth, window.innerHeight, activeStore.getAllStrokes(), now, {
+      hoveredId: hoveredTextIdRef.current,
+      draggingId: draggingTextIdRef.current,
+    });
     if (activeStore.hasEphemeral() || isDrawingRef.current) {
       if (!rafRef.current) {
         rafRef.current = requestAnimationFrame(() => {
@@ -347,7 +368,10 @@ export const OverlayWindowApp: React.FC = () => {
 
   const commitText = () => {
     if (!textDraft) return;
-    if (textDraft.value.trim()) {
+    if (textDraft.editId) {
+      storeRef.current.updateTextStroke(textDraft.editId, textDraft.value);
+      redraw();
+    } else if (textDraft.value.trim()) {
       storeRef.current.addTextStroke(color, textDraft.x, textDraft.y, textDraft.value, performance.now(), thickness);
       redraw();
     }
@@ -387,7 +411,33 @@ export const OverlayWindowApp: React.FC = () => {
       <canvas
         ref={canvasRef}
         onPointerDown={(e) => {
-          if (e.button !== 0 || tool === 'pointer') return;
+          if (e.button !== 0) return;
+          const ctx = canvasRef.current?.getContext('2d') ?? null;
+          if (tool === 'text' || tool === 'pointer') {
+            const hitText = storeRef.current.findTextStrokeAt(e.clientX, e.clientY, ctx);
+            if (hitText && hitText.points[0]) {
+              e.preventDefault();
+              e.stopPropagation();
+              textDragRef.current = {
+                id: hitText.id,
+                startClientX: e.clientX,
+                startClientY: e.clientY,
+                origX: hitText.points[0].x,
+                origY: hitText.points[0].y,
+                moved: false,
+              };
+              draggingTextIdRef.current = hitText.id;
+              setDraggingTextId(hitText.id);
+              try {
+                e.currentTarget.setPointerCapture(e.pointerId);
+              } catch {
+                // Ignore
+              }
+              redraw();
+              return;
+            }
+          }
+          if (tool === 'pointer') return;
           if (tool === 'text') {
             e.preventDefault();
             e.stopPropagation();
@@ -409,15 +459,54 @@ export const OverlayWindowApp: React.FC = () => {
           redraw();
         }}
         onPointerMove={(e) => {
+          if (textDragRef.current) {
+            const drag = textDragRef.current;
+            const dx = e.clientX - drag.startClientX;
+            const dy = e.clientY - drag.startClientY;
+            if (!drag.moved && Math.hypot(dx, dy) >= 2) {
+              drag.moved = true;
+              storeRef.current.beginMoveStroke(drag.id);
+            }
+            if (drag.moved) {
+              const nx = Math.max(18, Math.min(window.innerWidth - 36, drag.origX + dx));
+              const ny = Math.max(24, Math.min(window.innerHeight - 24, drag.origY + dy));
+              storeRef.current.setStrokeOrigin(drag.id, nx, ny);
+              redraw();
+            }
+            return;
+          }
           if (isErasingRef.current) {
             if (storeRef.current.eraseAt(e.clientX, e.clientY)) redraw();
             return;
           }
-          if (!isDrawingRef.current) return;
+          if (!isDrawingRef.current) {
+            if (tool === 'text' || tool === 'pointer') {
+              const ctx = canvasRef.current?.getContext('2d') ?? null;
+              const hit = storeRef.current.findTextStrokeAt(e.clientX, e.clientY, ctx);
+              const nextId = hit?.id ?? null;
+              if (nextId !== hoveredTextIdRef.current) {
+                hoveredTextIdRef.current = nextId;
+                setHoveredTextId(nextId);
+                redraw();
+              }
+            } else if (hoveredTextIdRef.current) {
+              hoveredTextIdRef.current = null;
+              setHoveredTextId(null);
+              redraw();
+            }
+            return;
+          }
           storeRef.current.appendPoint(e.clientX, e.clientY);
           redraw();
         }}
         onPointerUp={() => {
+          if (textDragRef.current) {
+            textDragRef.current = null;
+            draggingTextIdRef.current = null;
+            setDraggingTextId(null);
+            redraw();
+            return;
+          }
           isErasingRef.current = false;
           if (isDrawingRef.current) {
             isDrawingRef.current = false;
@@ -425,7 +514,29 @@ export const OverlayWindowApp: React.FC = () => {
             redraw();
           }
         }}
-        className="fixed inset-0 h-full w-full cursor-crosshair"
+        onDoubleClick={(e) => {
+          const ctx = canvasRef.current?.getContext('2d') ?? null;
+          const hit = storeRef.current.findTextStrokeAt(e.clientX, e.clientY, ctx);
+          if (hit && hit.points[0]) {
+            e.preventDefault();
+            setTextDraft({
+              x: hit.points[0].x,
+              y: hit.points[0].y,
+              value: hit.text || '',
+              openedAt: performance.now(),
+              editId: hit.id,
+            });
+          }
+        }}
+        className={`fixed inset-0 h-full w-full ${
+          draggingTextId
+            ? 'cursor-grabbing'
+            : hoveredTextId
+              ? 'cursor-grab'
+              : tool === 'text'
+                ? 'cursor-text'
+                : 'cursor-crosshair'
+        }`}
       />
 
       {textDraft && (

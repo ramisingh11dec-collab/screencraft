@@ -135,6 +135,25 @@ async function initPopup(): Promise<void> {
     errorBox.style.display = 'block';
   };
 
+  const checkMicPermissionState = async (): Promise<'granted' | 'prompt' | 'denied' | 'unknown'> => {
+    try {
+      if (!navigator.permissions?.query) return 'unknown';
+      const status = await navigator.permissions.query({ name: 'microphone' as PermissionName });
+      return status.state;
+    } catch {
+      return 'unknown';
+    }
+  };
+
+  const openMicPermissionSetup = () => {
+    const permUrl = chrome.runtime.getURL('permissions.html');
+    if (chrome.windows?.create) {
+      chrome.windows.create({ url: permUrl, type: 'popup', width: 440, height: 340, focused: true });
+    } else {
+      chrome.tabs.create({ url: permUrl, active: true });
+    }
+  };
+
   const syncUi = () => {
     modeTabBtn.classList.toggle('active', prefs.mode === 'tab');
     modeScreenBtn.classList.toggle('active', prefs.mode === 'screen');
@@ -287,6 +306,23 @@ async function initPopup(): Promise<void> {
     btnStart.textContent = 'Starting…';
 
     try {
+      // Chrome MV3 Offscreen Documents cannot display Chrome's native mic permission prompt.
+      // If mic is enabled and not yet approved, open ScreenCraft's 1-time mic permission dialog first!
+      if (prefs.micEnabled) {
+        const micState = await checkMicPermissionState();
+        if (micState === 'prompt' || micState === 'denied') {
+          openMicPermissionSetup();
+          btnStart.disabled = false;
+          syncUi();
+          showError(
+            micState === 'denied'
+              ? 'Microphone is blocked for ScreenCraft. Allow Microphone in the setup window, then click Record again.'
+              : 'Approve Microphone once in the popup window, then click Record This Tab Now.',
+          );
+          return;
+        }
+      }
+
       const streamId: string = await new Promise((resolve, reject) => {
         chrome.tabCapture.getMediaStreamId({ targetTabId: activeTab.id }, (id: string) => {
           if (chrome.runtime.lastError || !id) {

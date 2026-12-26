@@ -1,8 +1,13 @@
 import type { TimelineClip, TranscriptWord } from '@shared/types';
+import { transcribePcmWithLocalWhisper } from './localWhisper';
 import {
   mapPrimarySourceToOutputMs,
   type SourceCutInterval,
 } from './timelineMapper';
+import {
+  applyGlossaryToTranscriptWords,
+  loadVoiceFlowSettings,
+} from './voiceFlowEngine';
 
 const SINGLE_FILLERS = new Set([
   'um',
@@ -355,13 +360,14 @@ export interface LocalTranscribeResult {
 /**
  * Local on-device transcription pipeline:
  * 1. Decodes audio to 16 kHz PCM locally via Web Audio API (zero server uploads).
- * 2. If local WebGPU/WASM Whisper pipeline is registered/available, runs word-level Whisper.
- * 3. Otherwise runs instant local Voice Activity Detection (VAD) to map speech phrases & pauses
- *    so users can still cut silences, double-click to edit captions, and export SRT/VTT offline!
+ * 2. Runs real on-device Whisper speech-to-text in a dedicated Web Worker with word-level
+ *    timestamps, filler detection, pause tagging, and Custom Glossary spelling repair!
+ * 3. Falls back cleanly to offline Voice Activity Detection (VAD) if offline before model cache.
  */
 export async function transcribeMediaLocally(
   mediaUrl: string,
   onStatus?: (msg: string) => void,
+  options?: { language?: string; onProgress?: (pct: number) => void },
 ): Promise<LocalTranscribeResult> {
   onStatus?.('Extracting local audio track…');
   const extracted = await extractMono16kPcm(mediaUrl);
@@ -369,11 +375,11 @@ export async function transcribeMediaLocally(
     return {
       words: [],
       engine: 'vad-offline',
-      note: 'No audio track found in this clip. You can import an SRT/VTT file or record with a microphone.',
+      note: 'No audio track found in this clip. Record with Microphone enabled or import an SRT/VTT file.',
     };
   }
 
-  // Optional local on-device Whisper hook (e.g. Xenova/transformers WebGPU or custom local runner)
+  // Optional custom/test hook override
   const globalHook = (
     window as unknown as {
       __screencraftTranscribePcm?: (
@@ -383,18 +389,51 @@ export async function transcribeMediaLocally(
     }
   ).__screencraftTranscribePcm;
 
+  const vfSettings = loadVoiceFlowSettings();
+  const activeLanguage = options?.language || vfSettings.language || 'en-US';
+
   if (typeof globalHook === 'function') {
     try {
       onStatus?.('Running on-device Whisper transcription…');
       const whisperWords = await globalHook(extracted.pcm, extracted.sampleRate);
       if (whisperWords.length > 0) {
+        const enriched = enrichTranscriptWithFillersAndPauses(whisperWords);
+        const { words } = applyGlossaryToTranscriptWords(enriched, vfSettings.glossary);
         return {
-          words: enrichTranscriptWithFillersAndPauses(whisperWords),
+          words,
           engine: 'whisper-local',
+          note: `Transcribed ${words.filter((w) => !w.isPause).length} words locally via Whisper.`,
         };
       }
     } catch {
-      // Fall through cleanly to local VAD
+      // Fall through cleanly
+    }
+  }
+
+  // Real local on-device Whisper via self-hosted ONNX Runtime WASM Web Worker
+  if (typeof Worker !== 'undefined') {
+    try {
+      const whisperRes = await transcribePcmWithLocalWhisper(extracted.pcm, {
+        language: activeLanguage,
+        onStatus,
+        onProgress: options?.onProgress,
+      });
+      if (whisperRes.words.length > 0) {
+        const enriched = enrichTranscriptWithFillersAndPauses(whisperRes.words);
+        const { words, fixCount } = applyGlossaryToTranscriptWords(enriched, vfSettings.glossary);
+        const spokenCount = words.filter((w) => !w.isPause).length;
+        return {
+          words,
+          engine: 'whisper-local',
+          note:
+            fixCount > 0
+              ? `Transcribed ${spokenCount} words locally via Whisper (+${fixCount} Custom Glossary fix${fixCount === 1 ? '' : 'es'}).`
+              : `Transcribed ${spokenCount} words locally via on-device Whisper.`,
+        };
+      }
+    } catch (err) {
+      const errMsg = err instanceof Error ? err.message : String(err);
+      onStatus?.(`Local Whisper unavailable (${errMsg.slice(0, 60)}) — using offline silence analysis…`);
     }
   }
 
@@ -416,7 +455,7 @@ export async function transcribeMediaLocally(
     engine: 'vad-offline',
     note:
       vadWords.length > 0
-        ? `Detected ${vadWords.length} spoken segments & pauses locally. Double-click any label to edit caption text, or import an SRT/VTT file.`
-        : 'Audio was very quiet — no speech segments detected above threshold.',
+        ? `Offline silence mode: detected ${vadWords.length} spoken segments. Connect once to download the ~40 MB local Whisper model, double-click labels to edit, or import .SRT/.VTT.`
+        : 'Audio was very quiet — no speech detected above threshold.',
   };
 }

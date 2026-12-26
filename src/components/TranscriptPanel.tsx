@@ -52,6 +52,7 @@ export const TranscriptPanel: React.FC<TranscriptPanelProps> = ({ onNotify }) =>
   const setIsPlaying = useEditorStore((s) => s.setIsPlaying);
 
   const [isTranscribing, setIsTranscribing] = useState(false);
+  const [transcribeProgress, setTranscribeProgress] = useState<number | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [selectedWordIds, setSelectedWordIds] = useState<string[]>([]);
   const [editingWordId, setEditingWordId] = useState<string | null>(null);
@@ -101,9 +102,12 @@ export const TranscriptPanel: React.FC<TranscriptPanelProps> = ({ onNotify }) =>
     }
 
     setIsTranscribing(true);
-    setStatusMsg('Starting local transcription…');
+    setTranscribeProgress(4);
+    setStatusMsg('Starting on-device Whisper transcription…');
     try {
-      const res = await transcribeMediaLocally(project.screenVideoUrl, setStatusMsg);
+      const res = await transcribeMediaLocally(project.screenVideoUrl, setStatusMsg, {
+        onProgress: (pct) => setTranscribeProgress(pct),
+      });
       setTranscript(res.words);
       if (res.words.length > 0) {
         updateStyle((d) => {
@@ -113,11 +117,14 @@ export const TranscriptPanel: React.FC<TranscriptPanelProps> = ({ onNotify }) =>
       setStatusMsg(res.note ?? null);
       onNotify?.(
         res.words.length > 0
-          ? `Transcribed ${res.words.length} tokens locally`
+          ? res.engine === 'whisper-local'
+            ? `Transcribed ${res.words.filter((w) => !w.isPause).length} words locally with Whisper`
+            : `Detected ${res.words.length} tokens locally`
           : res.note ?? 'No speech detected',
       );
     } finally {
       setIsTranscribing(false);
+      setTranscribeProgress(null);
     }
   };
 
@@ -417,6 +424,15 @@ export const TranscriptPanel: React.FC<TranscriptPanelProps> = ({ onNotify }) =>
               Click to seek · Shift+Click range · Delete to cut video · Double-click to edit text
             </p>
           </>
+        )}
+
+        {isTranscribing && transcribeProgress !== null && (
+          <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-white/10">
+            <div
+              style={{ width: `${Math.max(5, Math.min(100, transcribeProgress))}%` }}
+              className="h-full rounded-full bg-gradient-to-r from-[#ff5e3a] to-[#14f195] transition-all duration-200"
+            />
+          </div>
         )}
 
         {statusMsg && (

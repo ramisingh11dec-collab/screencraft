@@ -193,6 +193,9 @@ export const useEditorStore = create<EditorState>()(
           draft.zoomBlocks = autoBlocks;
           draft.annotations = [];
           draft.transcript = project.transcript ? structuredClone(project.transcript) : [];
+          if (!project.isSyntheticDemo && draft.transcript.length > 0 && draft.style.captions) {
+            draft.style.captions.enabled = true;
+          }
           draft.voiceovers = [];
           draft.cameraLayouts = [];
           draft.currentTimeMs = 0;

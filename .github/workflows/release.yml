@@ -116,10 +116,11 @@ jobs:
             - **Live Annotations, 1-Click DOM Privacy Blur & Screenshot Studio:** Highlighter, Pen, Auto-Fade Laser, Arrow, Box, Circle, Text, Eraser, live scroll-tracking privacy blur, dual-backdrop Desktop whiteboard (`Live (1)` / `Board (2)`), and `⌘⇧6` Screenshot Markup Studio.
             - **Local 4K MP4, WebM & Animated GIF + Voice Mastering + MCP Server:** WebCodecs + Mediabunny hardware export with `<10 MB` / `<20 MB` target file-size budgeting, broadcast `-14 LUFS` voice cleanup, punch-in voiceover, looping background music, and stdio MCP Server & CLI.
 
-            ### First-Launch Notes (Community Open-Source Build — Ad-Hoc Signed)
+            ### Install Links & First-Launch Notes (Community Open-Source Build — Ad-Hoc Signed)
+            - **Chrome Web Store:** [Install ScreenCraft for Chrome / Brave / Arc](https://chromewebstore.google.com/detail/screencraft-%E2%80%94-auto-zoom-s/oaiailmbikpgncjjciikhebnmobbogbc)
+            - **Microsoft Edge Add-ons:** [Install ScreenCraft for Microsoft Edge](https://microsoftedge.microsoft.com/addons/detail/screencraft-%E2%80%94-free-autoz/ciincajpoacbahhonjgmejdjdodalkmb)
             - **macOS:** Open the `.dmg`, drag **ScreenCraft.app** into **/Applications**, then **Right-click → Open** once. Enable **Screen Recording** & **Accessibility** in *System Settings → Privacy & Security* and relaunch.
             - **Windows:** Run the `.exe` installer. If Windows SmartScreen appears, choose **More info → Run anyway**.
-            - **Chrome / Edge / Brave Extension:** Download `ScreenCraft-Chrome-Edge-Extension-*.zip`, unzip, open `chrome://extensions` (or `edge://extensions`), enable **Developer mode**, and click **Load unpacked**.
             - **Linux (X11):** `chmod +x ScreenCraft-*.AppImage && ./ScreenCraft-*.AppImage`
           files: |
             artifacts/*.dmg

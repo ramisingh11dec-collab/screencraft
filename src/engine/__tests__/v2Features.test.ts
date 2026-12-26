@@ -120,6 +120,36 @@ describe('v0.2.0 In-Page AnnotationStore', () => {
     expect(store.redo()).toBe(true);
     expect(store.getAllStrokes().map((s) => s.tool)).toEqual(['circle']);
   });
+
+  it('supports hovering, dragging, editing, deleting, and undoing placed Text callouts', () => {
+    const store = new AnnotationStore();
+    const txt = store.addTextStroke('#ffd60a', 200, 180, 'Drag me!', 3000, 'md');
+    expect(txt).not.toBeNull();
+
+    // Hit-test finds placed text on hover & misses empty canvas
+    expect(store.findTextStrokeAt(225, 180)?.id).toBe(txt!.id);
+    expect(store.findTextStrokeAt(20, 20)).toBeNull();
+
+    // Begin drag (1 undo snapshot) and drag smoothly across multiple move ticks
+    expect(store.beginMoveStroke(txt!.id)).toBe(true);
+    store.setStrokeOrigin(txt!.id, 280, 210);
+    store.setStrokeOrigin(txt!.id, 420, 310);
+    expect(store.getStrokeById(txt!.id)?.points[0]).toMatchObject({ x: 420, y: 310 });
+    expect(store.findTextStrokeAt(440, 310)?.id).toBe(txt!.id);
+    expect(store.findTextStrokeAt(225, 180)).toBeNull();
+
+    // Single Undo restores exact pre-drag position!
+    expect(store.undo()).toBe(true);
+    expect(store.getStrokeById(txt!.id)?.points[0]).toMatchObject({ x: 200, y: 180 });
+    expect(store.redo()).toBe(true);
+    expect(store.getStrokeById(txt!.id)?.points[0]).toMatchObject({ x: 420, y: 310 });
+
+    // Edit text in-place and delete cleanly
+    expect(store.updateTextStroke(txt!.id, 'Moved label')).toBe(true);
+    expect(store.getStrokeById(txt!.id)?.text).toBe('Moved label');
+    expect(store.deleteStroke(txt!.id)).toBe(true);
+    expect(store.getTextStrokes().length).toBe(0);
+  });
 });
 
 describe('v0.2.0 Extension Telemetry Bridge', () => {
@@ -148,8 +178,23 @@ describe('v0.2.0 Extension Telemetry Bridge', () => {
 
     try {
       const ticks: Array<{ totalPoints: number; clickCount: number }> = [];
-      const session = createExtensionTelemetrySession(42, (t) => ticks.push(t));
-      session.start(10000);
+      const commands: Array<{ cmd: string; enabled?: boolean }> = [];
+      const session = createExtensionTelemetrySession(
+        42,
+        (t) => ticks.push(t),
+        (cmd, payload) => commands.push({ cmd, enabled: payload?.enabled }),
+      );
+      session.start(10000, { micEnabled: true, webcamEnabled: false });
+
+      // Overlay Pause / Mic / Finish commands from floating tab dock route straight to Studio
+      listeners[0]({ type: 'SC_STUDIO_OVERLAY_CMD', command: 'pause' });
+      listeners[0]({ type: 'SC_STUDIO_OVERLAY_CMD', command: 'set-mic', enabled: false });
+      listeners[0]({ type: 'SC_STUDIO_OVERLAY_CMD', command: 'stop' });
+      expect(commands).toEqual([
+        { cmd: 'pause', enabled: undefined },
+        { cmd: 'toggle-mic', enabled: false },
+        { cmd: 'stop', enabled: undefined },
+      ]);
 
       // Click 1 at +500ms
       listeners[0]({

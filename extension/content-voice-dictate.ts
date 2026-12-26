@@ -116,13 +116,15 @@ declare const chrome: any;
       }
       .vf-btn:hover { filter: brightness(1.12); }
       .vf-insert { background: linear-gradient(95deg, #ff5e3a, #ff8c1a); color: #fff; }
+      .vf-studio { background: rgba(20, 241, 149, 0.2); color: #a7f3d0; border: 1px solid rgba(20, 241, 149, 0.45); display: none; }
       .vf-cancel { background: rgba(255, 255, 255, 0.1); color: #d4d4d8; }
     </style>
     <div class="vf-wrap">
       <div id="vf-bubble" class="vf-bubble"></div>
       <div class="vf-pill">
-        <span class="vf-dot"></span>
+        <span id="vf-dot" class="vf-dot"></span>
         <span id="vf-status" class="vf-status">VoiceFlow Listening…</span>
+        <button id="vf-studio" class="vf-btn vf-studio" type="button">Open VoiceFlow</button>
         <button id="vf-insert" class="vf-btn vf-insert" type="button">Insert &amp; Copy</button>
         <button id="vf-cancel" class="vf-btn vf-cancel" type="button">Esc</button>
       </div>
@@ -130,11 +132,14 @@ declare const chrome: any;
   `;
 
   const bubbleEl = shadow.getElementById('vf-bubble')!;
+  const dotEl = shadow.getElementById('vf-dot')!;
   const statusEl = shadow.getElementById('vf-status')!;
+  const studioBtn = shadow.getElementById('vf-studio') as HTMLButtonElement;
   const insertBtn = shadow.getElementById('vf-insert') as HTMLButtonElement;
   const cancelBtn = shadow.getElementById('vf-cancel') as HTMLButtonElement;
 
   // Prevent clicking buttons on the pill from stealing focus away from the webpage input
+  studioBtn.addEventListener('mousedown', (e) => e.preventDefault());
   insertBtn.addEventListener('mousedown', (e) => e.preventDefault());
   cancelBtn.addEventListener('mousedown', (e) => e.preventDefault());
 
@@ -241,18 +246,36 @@ declare const chrome: any;
 
   insertBtn.addEventListener('click', () => void finishAndInsert());
   cancelBtn.addEventListener('click', cleanup);
+  studioBtn.addEventListener('click', () => {
+    cleanup();
+    try {
+      chrome.runtime?.sendMessage({ type: 'SC_OPEN_VOICEFLOW_FALLBACK' });
+    } catch {
+      // Ignore
+    }
+  });
+
+  const showFallbackError = (message: string) => {
+    active = false;
+    dotEl.style.animation = 'none';
+    dotEl.style.background = '#f59e0b';
+    dotEl.style.boxShadow = 'none';
+    statusEl.textContent = message;
+    studioBtn.style.display = 'inline-block';
+  };
 
   const startRecognition = () => {
     const w = window as unknown as { SpeechRecognition?: any; webkitSpeechRecognition?: any };
     const Ctor = w.SpeechRecognition || w.webkitSpeechRecognition;
     if (!Ctor) {
-      statusEl.textContent = 'Speech API unavailable on this page';
+      showFallbackError('Speech unavailable on this site');
       return;
     }
     rec = new Ctor();
     rec.continuous = true;
     rec.interimResults = true;
     rec.lang = language;
+    let fatalError = false;
     rec.onresult = (ev: any) => {
       let interim = '';
       for (let i = ev.resultIndex; i < ev.results.length; i++) {
@@ -269,23 +292,32 @@ declare const chrome: any;
       renderBubble();
     };
     rec.onerror = (ev: any) => {
-      if (ev.error === 'not-allowed') {
-        statusEl.textContent = 'Allow mic access to dictate';
+      const code = String(ev?.error || '');
+      if (code === 'no-speech' || code === 'aborted') return;
+      fatalError = true;
+      if (code === 'not-allowed' || code === 'service-not-allowed') {
+        showFallbackError('Site blocked mic — use VoiceFlow Studio');
+      } else if (code === 'network') {
+        showFallbackError('Browser speech offline — open Local Whisper');
+      } else if (code === 'audio-capture') {
+        showFallbackError('No microphone detected');
+      } else {
+        showFallbackError(`Speech error (${code || 'unknown'})`);
       }
     };
     rec.onend = () => {
-      if (active) {
+      if (active && !fatalError) {
         try {
           rec.start();
         } catch {
-          // Ignore
+          showFallbackError('Dictation paused — open VoiceFlow');
         }
       }
     };
     try {
       rec.start();
     } catch {
-      statusEl.textContent = 'Could not start microphone';
+      showFallbackError('Could not start mic on this page');
     }
   };
 

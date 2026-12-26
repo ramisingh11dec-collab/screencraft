@@ -254,12 +254,15 @@ async function runSuite() {
     await sleep(600);
     const check = await mainWin.webContents.executeJavaScript(`(() => {
       const txt = document.body.innerText;
+      const headerBtns = [...document.querySelectorAll('header button')];
+      const maxHeaderBtnHeight = Math.max(0, ...headerBtns.map(b => Math.round(b.getBoundingClientRect().height)));
       return {
-        hasStepper: txt.includes('Capture') && txt.includes('Direct & Style') && txt.includes('Export Video'),
+        hasStepper: txt.includes('Capture') && txt.includes('Edit') && txt.includes('Export'),
         hasModes: txt.includes('Display') && txt.includes('Window') && txt.includes('Custom Area'),
-        hasPermissionBanner: txt.includes('macOS Screen Recording Permission Required'),
+        hasPermissionBanner: txt.includes('Screen Recording Permission Needed'),
         hasDmgBanner: txt.includes('Running Directly From a Disk Image (DMG)') && txt.includes('Move to /Applications & Relaunch'),
         hasRawIpcError: txt.includes('Failed to get sources'),
+        maxHeaderBtnHeight,
       };
     })()`);
     assert(check.hasStepper, 'Guided 3-step workflow stepper missing');
@@ -267,6 +270,7 @@ async function runSuite() {
     assert(check.hasPermissionBanner, 'Screen Recording permission banner missing when denied');
     assert(check.hasDmgBanner, 'DMG install-location warning banner missing when running from /Volumes');
     assert(!check.hasRawIpcError, 'Raw IPC Failed to get sources error appeared');
+    assert(check.maxHeaderBtnHeight > 0 && check.maxHeaderBtnHeight <= 36, `Header button wrapped vertically (${check.maxHeaderBtnHeight}px)`);
     assert(
       getSourcesCallCount === 0,
       `Expected capture:get-sources NOT to be called when denied (prevents macOS system dialog spam), got ${getSourcesCallCount} calls`,
@@ -596,8 +600,8 @@ async function runSuite() {
   // ---------------------------------------------------------------------------
   await testCase('5. Magnetic Multi-Clip Editor (Split, Framed Slide, Drag-Reorder, Add Clip, Zoom X/Y, Zero Overlap)', async () => {
     await mainWin.webContents.executeJavaScript(`(() => {
-      const btn = [...document.querySelectorAll('button')].find(b => b.textContent.includes('Try Interactive Demo'));
-      if (!btn) throw new Error('Try Interactive Demo button not found');
+      const btn = [...document.querySelectorAll('button')].find(b => b.textContent.includes('Interactive Demo'));
+      if (!btn) throw new Error('Interactive Demo button not found');
       btn.click();
     })()`);
     await sleep(600);
@@ -667,7 +671,7 @@ async function runSuite() {
       await mainWin.webContents.executeJavaScript(`document.body.innerText.includes('4 zooms')`),
       'Add Zoom did not increment zoom count from 3 to 4',
     );
-    await mainWin.webContents.executeJavaScript(`document.querySelector('button[title="Undo (Cmd+Z)"]')?.click()`);
+    await mainWin.webContents.executeJavaScript(`document.querySelector('button[title^="Undo"]')?.click()`);
     await sleep(180);
     assert(
       await mainWin.webContents.executeJavaScript(`document.body.innerText.includes('3 zooms')`),
@@ -914,7 +918,7 @@ async function runSuite() {
     if (fs.existsSync(exportMp4Path)) fs.unlinkSync(exportMp4Path);
 
     await mainWin.webContents.executeJavaScript(`(() => {
-      const exportBtn = [...document.querySelectorAll('button')].find(b => b.textContent.includes('Export MP4'));
+      const exportBtn = [...document.querySelectorAll('button')].find(b => b.textContent.trim() === 'Export' || b.textContent.includes('Export MP4'));
       exportBtn.click();
     })()`);
     await sleep(250);
@@ -1475,7 +1479,7 @@ async function runSuite() {
       const shotClosed = !document.querySelector('[data-testid="screenshot-studio-modal"]');
 
       // 9. Open Export Modal & verify Target Size (<10 MB GitHub) limiter updates cleanly
-      const exportBtn = [...document.querySelectorAll('button')].find(b => b.textContent.includes('Export MP4'));
+      const exportBtn = [...document.querySelectorAll('button')].find(b => b.textContent.trim() === 'Export' || b.textContent.includes('Export MP4'));
       exportBtn.click();
       await new Promise(r => setTimeout(r, 120));
       const target10Btn = document.querySelector('[data-target-size="10"]');
@@ -1632,6 +1636,122 @@ async function runSuite() {
       `VoiceFlow Polish with Glossary output mismatch: ${JSON.stringify(vfRes)}`,
     );
     assert(vfRes.insightsHasHistory && vfRes.closedCleanly, `VoiceFlow Insights / Escape close failed: ${JSON.stringify(vfRes)}`);
+  });
+
+  // ---------------------------------------------------------------------------
+  // Test 13: Draggable Placed Text (Extension Overlay + Studio Canvas) & MV3 Self-Hosted ORT/Permissions
+  // ---------------------------------------------------------------------------
+  await testCase('13. Draggable Placed Text on Hover (Extension + Studio) & MV3 Package Integrity', async () => {
+    // 1. Verify Extension MV3 manifest & self-hosted ORT Whisper + permissions files
+    const extDir = path.join(projectRoot, 'dist-extension');
+    const manifest = JSON.parse(fs.readFileSync(path.join(extDir, 'manifest.json'), 'utf8'));
+    assert(
+      Array.isArray(manifest.host_permissions) &&
+        manifest.host_permissions.includes('https://*/*') &&
+        manifest.host_permissions.includes('http://*/*'),
+      `Extension manifest missing host_permissions for multi-tab overlay: ${JSON.stringify(manifest.host_permissions)}`,
+    );
+    assert(
+      String(manifest.content_security_policy?.extension_pages || '').includes('wasm-unsafe-eval'),
+      'Extension manifest missing wasm-unsafe-eval CSP for local Whisper',
+    );
+    assert(
+      fs.existsSync(path.join(extDir, 'permissions.html')) &&
+        fs.existsSync(path.join(extDir, 'permissions.js')) &&
+        fs.existsSync(path.join(extDir, 'ort/ort-wasm-simd-threaded.mjs')) &&
+        fs.existsSync(path.join(extDir, 'ort/ort-wasm-simd-threaded.wasm')),
+      'Extension build missing permissions page or self-hosted ORT WASM binaries',
+    );
+
+    // 2. Test Extension Overlay placed Text hover & drag in an isolated BrowserWindow
+    const extTestWin = new BrowserWindow({
+      width: 1100,
+      height: 700,
+      show: false,
+      webPreferences: { contextIsolation: false, nodeIntegration: false },
+    });
+    await extTestWin.loadURL('data:text/html,<html><body style="margin:0;height:100vh;background:#fff"><h1>Test Page</h1></body></html>');
+    const overlayBundle = fs.readFileSync(path.join(extDir, 'content-studio-overlay.js'), 'utf8');
+    await extTestWin.webContents.executeJavaScript(overlayBundle);
+    const extDragRes = await extTestWin.webContents.executeJavaScript(`(async () => {
+      const api = window.__screencraftOverlaySuiteV2;
+      api.beginRecordingSession({ showDock: true, micEnabled: true });
+      api.addText(220, 180, 'Drag Label');
+      await new Promise(r => setTimeout(r, 80));
+      const host = document.getElementById('screencraft-studio-overlay-host');
+      const handle = host?.shadowRoot?.querySelector('.sc-text-handle');
+      if (!handle) return { hasHandle: false };
+      const beforeLeft = parseFloat(handle.style.left);
+      const beforeTop = parseFloat(handle.style.top);
+      handle.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, clientX: beforeLeft + 20, clientY: beforeTop + 15, pointerId: 1 }));
+      handle.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, button: 0, clientX: beforeLeft + 220, clientY: beforeTop + 135, pointerId: 1 }));
+      handle.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, button: 0, clientX: beforeLeft + 220, clientY: beforeTop + 135, pointerId: 1 }));
+      await new Promise(r => setTimeout(r, 80));
+      const afterHandle = host.shadowRoot.querySelector('.sc-text-handle');
+      const afterLeft = parseFloat(afterHandle.style.left);
+      const afterTop = parseFloat(afterHandle.style.top);
+      return { hasHandle: true, beforeLeft, beforeTop, afterLeft, afterTop };
+    })()`);
+    extTestWin.destroy();
+    assert(
+      extDragRes.hasHandle &&
+        extDragRes.afterLeft - extDragRes.beforeLeft > 150 &&
+        extDragRes.afterTop - extDragRes.beforeTop > 90,
+      `Extension placed text drag failed: ${JSON.stringify(extDragRes)}`,
+    );
+
+    // 3. Test Studio Editor placed Text hover cursor-grab & drag-to-reposition
+    const studioDragRes = await mainWin.webContents.executeJavaScript(`(async () => {
+      const demoBtn = [...document.querySelectorAll('button')].find(b => b.textContent.includes('Interactive Demo'));
+      demoBtn?.click();
+      await new Promise(r => setTimeout(r, 350));
+
+      const textToolBtn = document.querySelector('[data-studio-tool="text"]');
+      textToolBtn?.click();
+      await new Promise(r => setTimeout(r, 80));
+
+      const canvas = document.querySelector('canvas');
+      const r = canvas.getBoundingClientRect();
+      const placeX = r.left + r.width * 0.38;
+      const placeY = r.top + r.height * 0.45;
+      canvas.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, clientX: placeX, clientY: placeY, pointerId: 1 }));
+      await new Promise(r => setTimeout(r, 100));
+
+      const textInput = document.querySelector('input[placeholder*="callout"]');
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+      setter.call(textInput, 'Draggable Studio Text');
+      textInput.dispatchEvent(new Event('input', { bubbles: true }));
+      textInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+      await new Promise(r => setTimeout(r, 120));
+
+      // Switch to Select mode & hover over placed text -> should become cursor-grab!
+      document.querySelector('[data-studio-tool="select"]')?.click();
+      await new Promise(r => setTimeout(r, 80));
+      canvas.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: placeX + 24, clientY: placeY, pointerId: 2 }));
+      await new Promise(r => setTimeout(r, 80));
+      const hasGrabCursor = canvas.className.includes('cursor-grab');
+
+      // Drag the placed text right + down on canvas
+      canvas.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, clientX: placeX + 24, clientY: placeY, pointerId: 2 }));
+      canvas.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, button: 0, clientX: placeX + 140, clientY: placeY + 80, pointerId: 2 }));
+      canvas.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, button: 0, clientX: placeX + 140, clientY: placeY + 80, pointerId: 2 }));
+      await new Promise(r => setTimeout(r, 100));
+
+      // Hover at old spot should no longer show grab; hover at new spot SHOULD show grab!
+      canvas.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: placeX + 24, clientY: placeY, pointerId: 3 }));
+      await new Promise(r => setTimeout(r, 60));
+      const oldSpotGrab = canvas.className.includes('cursor-grab');
+      canvas.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: placeX + 140, clientY: placeY + 80, pointerId: 3 }));
+      await new Promise(r => setTimeout(r, 60));
+      const newSpotGrab = canvas.className.includes('cursor-grab');
+
+      return { hasGrabCursor, oldSpotGrab, newSpotGrab };
+    })()`);
+
+    assert(
+      studioDragRes.hasGrabCursor && !studioDragRes.oldSpotGrab && studioDragRes.newSpotGrab,
+      `Studio placed text hover/drag failed: ${JSON.stringify(studioDragRes)}`,
+    );
   });
 
   assert(pageErrors.length === 0, `Uncaught Electron page errors: ${pageErrors.join('; ')}`);

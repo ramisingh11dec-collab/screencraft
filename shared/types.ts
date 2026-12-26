@@ -380,6 +380,8 @@ export interface LoadedProject {
   telemetry: TelemetryData;
   /** Optional pre-loaded word-level transcript (in primary source time) */
   transcript?: TranscriptWord[];
+  /** Automatically run on-device Whisper transcription when Studio opens */
+  autoTranscribe?: boolean;
   /** Synthetic demo projects render a crisp animated mock app if no video file exists */
   isSyntheticDemo?: boolean;
 }

@@ -4,7 +4,9 @@ import {
   BookMarked,
   Check,
   Copy,
+  Cpu,
   FileText,
+  Loader2,
   Mic,
   MicOff,
   Plus,
@@ -14,9 +16,14 @@ import {
   X,
 } from 'lucide-react';
 import {
+  decodeAudioBlobToMono16kPcm,
+  transcribePcmWithLocalWhisper,
+} from '@/engine/localWhisper';
+import {
   clearVoiceFlowStats,
   computeVoiceFlowMetrics,
   createLiveSpeechController,
+  isLiveSpeechRecognitionSupported,
   loadVoiceFlowSettings,
   loadVoiceFlowStats,
   polishDictatedText,
@@ -28,23 +35,34 @@ import {
 } from '@/engine/voiceFlowEngine';
 
 type VoiceTab = 'dictate' | 'glossary' | 'insights';
+type SpeechEngineMode = 'live' | 'whisper';
 
 interface VoiceFlowStudioProps {
   onClose: () => void;
   onSendToNotes?: (text: string) => void;
   onNotify?: (msg: string) => void;
+  autoStart?: boolean;
 }
 
 export const VoiceFlowStudio: React.FC<VoiceFlowStudioProps> = ({
   onClose,
   onSendToNotes,
   onNotify,
+  autoStart = false,
 }) => {
+  // Electron builds don't ship Google Speech API keys (webkitSpeechRecognition throws 'network'),
+  // so default directly to on-device Whisper in Electron, and Live Browser Speech in Chrome/Edge!
+  const defaultEngine: SpeechEngineMode =
+    Boolean(window.electronAPI) || !isLiveSpeechRecognitionSupported() ? 'whisper' : 'live';
+
   const [tab, setTab] = useState<VoiceTab>('dictate');
+  const [engineMode, setEngineMode] = useState<SpeechEngineMode>(defaultEngine);
   const [settings, setSettings] = useState<VoiceFlowSettings>(() => loadVoiceFlowSettings());
   const [stats, setStats] = useState<VoiceFlowStats>(() => loadVoiceFlowStats());
 
   const [listening, setListening] = useState(false);
+  const [transcribingWhisper, setTranscribingWhisper] = useState(false);
+  const [whisperProgress, setWhisperProgress] = useState<number | null>(null);
   const [interimText, setInterimText] = useState('');
   const [composedText, setComposedText] = useState('');
   const [lastSummary, setLastSummary] = useState<string | null>(null);
@@ -58,9 +76,12 @@ export const VoiceFlowStudio: React.FC<VoiceFlowStudioProps> = ({
   );
 
   const speechCtrlRef = useRef<ReturnType<typeof createLiveSpeechController> | null>(null);
+  const whisperRecorderRef = useRef<MediaRecorder | null>(null);
+  const whisperChunksRef = useRef<Blob[]>([]);
   const micStreamRef = useRef<MediaStream | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
   const meterRafRef = useRef<number>(0);
+  const interimTextRef = useRef<string>('');
   const sessionStartPerfRef = useRef<number>(0);
   const sessionFillersRef = useRef<number>(0);
   const sessionGlossaryRef = useRef<number>(0);
@@ -71,6 +92,13 @@ export const VoiceFlowStudio: React.FC<VoiceFlowStudioProps> = ({
     setSettings((prev) => {
       const next = updater(prev);
       saveVoiceFlowSettings(next);
+      // Sync glossary into Chrome Extension storage so in-page VoiceFlow pill always uses it too
+      try {
+        const g = window as unknown as { chrome?: { storage?: { local?: { set: (o: Record<string, unknown>) => void } } } };
+        g.chrome?.storage?.local?.set({ sc_voiceflow_glossary: next.glossary });
+      } catch {
+        // Ignore outside extension context
+      }
       return next;
     });
   }, []);
@@ -85,10 +113,8 @@ export const VoiceFlowStudio: React.FC<VoiceFlowStudioProps> = ({
     setAudioBars([0.18, 0.22, 0.26, 0.22, 0.18, 0.22, 0.26, 0.22, 0.18]);
   }, []);
 
-  const startAudioMeter = useCallback(async () => {
+  const attachAudioMeterToStream = useCallback((stream: MediaStream) => {
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
-      micStreamRef.current = stream;
       const ctx = new AudioContext();
       audioCtxRef.current = ctx;
       const src = ctx.createMediaStreamSource(stream);
@@ -98,19 +124,34 @@ export const VoiceFlowStudio: React.FC<VoiceFlowStudioProps> = ({
       const bins = new Uint8Array(analyser.frequencyBinCount);
 
       const pump = () => {
+        if (ctx.state === 'closed') return;
         analyser.getByteFrequencyData(bins);
         const nextBars: number[] = [];
         for (let i = 0; i < 9; i++) {
           const v = bins[i + 1] ?? 0;
-          nextBars.push(Math.max(0.16, Math.min(1, v / 180)));
+          nextBars.push(Math.max(0.16, Math.min(1, v / 150)));
         }
         setAudioBars(nextBars);
         meterRafRef.current = requestAnimationFrame(pump);
       };
       meterRafRef.current = requestAnimationFrame(pump);
     } catch {
-      // SpeechRecognition can still run even if auxiliary meter stream fails
+      // Visualizer fallback
     }
+  }, []);
+
+  const startSyntheticPulseMeter = useCallback(() => {
+    const startT = performance.now();
+    const pump = (now: number) => {
+      const phase = (now - startT) / 140;
+      const bars = Array.from({ length: 9 }, (_, i) => {
+        const wave = 0.34 + 0.34 * Math.abs(Math.sin(phase + i * 0.55));
+        return Number(wave.toFixed(2));
+      });
+      setAudioBars(bars);
+      meterRafRef.current = requestAnimationFrame(pump);
+    };
+    meterRafRef.current = requestAnimationFrame(pump);
   }, []);
 
   const copyText = useCallback(
@@ -133,18 +174,145 @@ export const VoiceFlowStudio: React.FC<VoiceFlowStudioProps> = ({
     [onNotify],
   );
 
+  const startWhisperRecording = useCallback(async () => {
+    setNotice(null);
+    sessionStartPerfRef.current = performance.now();
+    whisperChunksRef.current = [];
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
+        },
+        video: false,
+      });
+      micStreamRef.current = stream;
+      attachAudioMeterToStream(stream);
+
+      const mime = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4'].find((m) =>
+        typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported(m),
+      );
+      const recorder = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream);
+      recorder.ondataavailable = (ev) => {
+        if (ev.data.size > 0) whisperChunksRef.current.push(ev.data);
+      };
+      recorder.start(200);
+      whisperRecorderRef.current = recorder;
+      setListening(true);
+      setNotice('Listening locally — click Stop to transcribe on-device with Whisper.');
+    } catch (err) {
+      stopAudioMeter();
+      setListening(false);
+      const msg = err instanceof Error ? err.message : 'Microphone permission denied';
+      setNotice(`Could not access microphone (${msg}). Allow Microphone access and try again.`);
+    }
+  }, [attachAudioMeterToStream, stopAudioMeter]);
+
   const stopListening = useCallback(() => {
+    // Path 1: On-Device Local Whisper Recorder
+    if (whisperRecorderRef.current) {
+      const rec = whisperRecorderRef.current;
+      whisperRecorderRef.current = null;
+      const durMs = Math.max(500, performance.now() - sessionStartPerfRef.current);
+      setListening(false);
+
+      const finalize = async () => {
+        if (rec.state !== 'inactive') {
+          await new Promise<void>((resolve) => {
+            rec.onstop = () => resolve();
+            rec.stop();
+          });
+        }
+        stopAudioMeter();
+        const blob = new Blob(whisperChunksRef.current, { type: rec.mimeType || 'audio/webm' });
+        whisperChunksRef.current = [];
+        if (blob.size < 256) {
+          setNotice('Recording was too short — speak for at least 1 second and click Stop.');
+          return;
+        }
+
+        setTranscribingWhisper(true);
+        setWhisperProgress(5);
+        setNotice('Transcribing locally via on-device Whisper…');
+        try {
+          const pcm = await decodeAudioBlobToMono16kPcm(blob);
+          const res = await transcribePcmWithLocalWhisper(pcm, {
+            language: settingsRef.current.language,
+            onStatus: (s) => setNotice(s),
+            onProgress: (pct) => setWhisperProgress(pct),
+          });
+          const rawText = res.text.trim();
+          if (!rawText) {
+            setNotice('No speech detected in clip. Check your microphone input level and try again.');
+            return;
+          }
+          const polished = polishDictatedText(rawText, {
+            removeFillers: settingsRef.current.removeFillers,
+            glossary: settingsRef.current.glossary,
+          });
+          let finalCopy = polished.text;
+          setComposedText((prev) => {
+            finalCopy = prev.trim() ? `${prev.trim()} ${polished.text}` : polished.text;
+            return finalCopy;
+          });
+          setLastSummary(
+            `Whisper · ${polished.fillersRemoved} filler(s) cleaned · ${polished.glossaryFixes} glossary fix(es)`,
+          );
+          setNotice(null);
+
+          const updated = recordVoiceFlowSession(loadVoiceFlowStats(), {
+            text: polished.text,
+            durationMs: durMs,
+            fillersRemoved: polished.fillersRemoved,
+            glossaryFixes: polished.glossaryFixes,
+            language: settingsRef.current.language,
+          });
+          setStats(updated);
+          if (settingsRef.current.autoCopy && finalCopy) {
+            void copyText(finalCopy);
+          }
+        } catch (err) {
+          const errMsg = err instanceof Error ? err.message : String(err);
+          setNotice(`Local Whisper error: ${errMsg}`);
+        } finally {
+          setTranscribingWhisper(false);
+          setWhisperProgress(null);
+        }
+      };
+
+      void finalize();
+      return;
+    }
+
+    // Path 2: Live Browser SpeechRecognition — flush any remaining interim phrase so words never drop!
     speechCtrlRef.current?.stop();
     speechCtrlRef.current = null;
     stopAudioMeter();
     setListening(false);
 
+    const trailingInterim = interimTextRef.current.trim();
+    interimTextRef.current = '';
+    setInterimText('');
+
     const durMs = Math.max(500, performance.now() - sessionStartPerfRef.current);
     setComposedText((curr) => {
-      const finalTxt = curr.trim();
-      if (finalTxt) {
+      let merged = curr.trim();
+      if (trailingInterim) {
+        const polished = polishDictatedText(trailingInterim, {
+          removeFillers: settingsRef.current.removeFillers,
+          glossary: settingsRef.current.glossary,
+        });
+        sessionFillersRef.current += polished.fillersRemoved;
+        sessionGlossaryRef.current += polished.glossaryFixes;
+        if (polished.text) {
+          merged = merged ? `${merged} ${polished.text}` : polished.text;
+        }
+      }
+      if (merged) {
         const updated = recordVoiceFlowSession(loadVoiceFlowStats(), {
-          text: finalTxt,
+          text: merged,
           durationMs: durMs,
           fillersRemoved: sessionFillersRef.current,
           glossaryFixes: sessionGlossaryRef.current,
@@ -152,23 +320,36 @@ export const VoiceFlowStudio: React.FC<VoiceFlowStudioProps> = ({
         });
         setStats(updated);
         if (settingsRef.current.autoCopy) {
-          void copyText(finalTxt);
+          void copyText(merged);
         }
       }
-      return curr;
+      return merged;
     });
-  }, [copyText, stopAudioMeter]);
+  }, [composedText, copyText, stopAudioMeter]);
 
   const startListening = useCallback(() => {
+    if (transcribingWhisper) return;
     setNotice(null);
     sessionStartPerfRef.current = performance.now();
     sessionFillersRef.current = 0;
     sessionGlossaryRef.current = 0;
+    interimTextRef.current = '';
+    setInterimText('');
 
+    if (engineMode === 'whisper') {
+      void startWhisperRecording();
+      return;
+    }
+
+    // Live Chrome/Edge SpeechRecognition — DO NOT open a competing getUserMedia stream simultaneously!
     const ctrl = createLiveSpeechController({
       language: settingsRef.current.language,
-      onInterim: setInterimText,
+      onInterim: (txt) => {
+        interimTextRef.current = txt;
+        setInterimText(txt);
+      },
       onFinalPhrase: (phrase) => {
+        interimTextRef.current = '';
         const polished = polishDictatedText(phrase, {
           removeFillers: settingsRef.current.removeFillers,
           glossary: settingsRef.current.glossary,
@@ -184,7 +365,19 @@ export const VoiceFlowStudio: React.FC<VoiceFlowStudioProps> = ({
           }
         }
       },
-      onError: (msg) => setNotice(msg),
+      onError: (msg) => {
+        // Auto-fallback cleanly to Local Whisper if browser speech service reports network/service error!
+        if (/network|service-not-allowed|unavailable/i.test(msg)) {
+          speechCtrlRef.current?.stop();
+          speechCtrlRef.current = null;
+          stopAudioMeter();
+          setEngineMode('whisper');
+          setNotice('Switched to On-Device Local Whisper (works 100% offline)…');
+          void startWhisperRecording();
+          return;
+        }
+        setNotice(msg);
+      },
       onStateChange: (active) => {
         setListening(active);
         if (!active) stopAudioMeter();
@@ -193,9 +386,22 @@ export const VoiceFlowStudio: React.FC<VoiceFlowStudioProps> = ({
 
     speechCtrlRef.current = ctrl;
     if (ctrl.start()) {
-      void startAudioMeter();
+      startSyntheticPulseMeter();
+    } else {
+      // Seamless automatic failover to Local Whisper
+      setEngineMode('whisper');
+      void startWhisperRecording();
     }
-  }, [startAudioMeter, stopAudioMeter]);
+  }, [engineMode, startSyntheticPulseMeter, startWhisperRecording, stopAudioMeter, transcribingWhisper]);
+
+  // Auto-start dictation when opened via Extension fallback pill (?autostart=1)
+  const didAutoStartRef = useRef(false);
+  useEffect(() => {
+    if (autoStart && !didAutoStartRef.current) {
+      didAutoStartRef.current = true;
+      startListening();
+    }
+  }, [autoStart, startListening]);
 
   // Cleanly release mic on unmount & support Escape to close
   useEffect(() => {
@@ -209,6 +415,13 @@ export const VoiceFlowStudio: React.FC<VoiceFlowStudioProps> = ({
     return () => {
       window.removeEventListener('keydown', onKey);
       speechCtrlRef.current?.stop();
+      if (whisperRecorderRef.current && whisperRecorderRef.current.state !== 'inactive') {
+        try {
+          whisperRecorderRef.current.stop();
+        } catch {
+          // Ignore
+        }
+      }
       stopAudioMeter();
     };
   }, [onClose, stopAudioMeter]);
@@ -283,20 +496,20 @@ export const VoiceFlowStudio: React.FC<VoiceFlowStudioProps> = ({
         className="studio-card flex max-h-[88vh] w-full max-w-2xl flex-col overflow-hidden rounded-3xl border border-white/12 bg-[#11131b] text-zinc-100 shadow-[0_32px_90px_rgba(0,0,0,0.85)]"
       >
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-white/8 px-5 py-3.5">
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-gradient-to-br from-[#ff5e3a] to-[#ff8c1a] shadow-[0_4px_16px_rgba(255,94,58,0.4)]">
+        <div className="flex items-center justify-between gap-3 border-b border-white/8 px-5 py-3.5">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-[#ff5e3a] to-[#ff8c1a] shadow-[0_4px_16px_rgba(255,94,58,0.4)]">
               <Mic className="h-4 w-4 text-white" />
             </div>
-            <div>
-              <h3 className="text-sm font-bold text-white">VoiceFlow Dictation &amp; Glossary</h3>
-              <p className="text-[11px] text-zinc-400">
-                Speak prompts, scripts &amp; captions · Auto-cleans fillers &amp; technical jargon
+            <div className="min-w-0">
+              <h3 className="truncate text-sm font-bold text-white">VoiceFlow Dictation</h3>
+              <p className="truncate text-[11px] text-zinc-400">
+                Live speech &amp; offline Whisper · Custom Glossary
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5">
+          <div className="flex shrink-0 items-center gap-1">
             {(
               [
                 { id: 'dictate', label: 'Dictate', icon: <Mic className="h-3.5 w-3.5" /> },
@@ -361,14 +574,19 @@ export const VoiceFlowStudio: React.FC<VoiceFlowStudioProps> = ({
                   </div>
                   <button
                     data-testid="voiceflow-mic-toggle"
+                    disabled={transcribingWhisper}
                     onClick={() => (listening ? stopListening() : startListening())}
-                    className={`flex items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-bold transition active:scale-95 ${
+                    className={`flex items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-bold transition active:scale-95 disabled:opacity-60 ${
                       listening
                         ? 'bg-red-500 text-white shadow-[0_0_20px_rgba(239,68,68,0.45)]'
                         : 'bg-gradient-to-r from-[#ff5e3a] to-[#ff8c1a] text-white shadow-[0_4px_16px_rgba(255,94,58,0.35)]'
                     }`}
                   >
-                    {listening ? (
+                    {transcribingWhisper ? (
+                      <>
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" /> Transcribing…
+                      </>
+                    ) : listening ? (
                       <>
                         <MicOff className="h-3.5 w-3.5" /> Stop
                       </>
@@ -387,8 +605,47 @@ export const VoiceFlowStudio: React.FC<VoiceFlowStudioProps> = ({
                   </div>
                 )}
 
-                {/* Language & Cleanup Controls */}
+                {whisperProgress !== null && (
+                  <div className="mb-2.5 w-full max-w-sm">
+                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/10">
+                      <div
+                        style={{ width: `${Math.max(6, Math.min(100, whisperProgress))}%` }}
+                        className="h-full rounded-full bg-gradient-to-r from-[#ff5e3a] to-[#14f195] transition-all duration-200"
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {/* Speech Engine, Language & Cleanup Controls */}
                 <div className="flex flex-wrap items-center justify-center gap-3 text-[11px] text-zinc-400">
+                  <div className="flex items-center gap-0.5 rounded-lg border border-white/10 bg-black/50 p-0.5">
+                    <button
+                      type="button"
+                      disabled={listening || transcribingWhisper}
+                      onClick={() => setEngineMode('live')}
+                      className={`rounded-md px-2 py-0.5 text-[10.5px] font-semibold transition ${
+                        engineMode === 'live'
+                          ? 'bg-white/15 text-white'
+                          : 'text-zinc-400 hover:text-zinc-200'
+                      }`}
+                    >
+                      Live Stream
+                    </button>
+                    <button
+                      type="button"
+                      disabled={listening || transcribingWhisper}
+                      onClick={() => setEngineMode('whisper')}
+                      className={`flex items-center gap-1 rounded-md px-2 py-0.5 text-[10.5px] font-semibold transition ${
+                        engineMode === 'whisper'
+                          ? 'bg-[#14f195]/20 text-[#a7f3d0]'
+                          : 'text-zinc-400 hover:text-zinc-200'
+                      }`}
+                    >
+                      <Cpu className="h-3 w-3" />
+                      Local Whisper
+                    </button>
+                  </div>
+
                   <select
                     value={settings.language}
                     onChange={(e) =>

@@ -72,11 +72,23 @@ export const ScreenshotStudio: React.FC<ScreenshotStudioProps> = ({
   const [deviceFrame, setDeviceFrame] = useState<DeviceFrameId>('browser');
   const [strokes, setStrokes] = useState<ShotStroke[]>([]);
   const [copied, setCopied] = useState(false);
-  const [textDraft, setTextDraft] = useState<{ x: number; y: number; value: string } | null>(null);
+  const [textDraft, setTextDraft] = useState<{
+    x: number;
+    y: number;
+    value: string;
+    editId?: string;
+  } | null>(null);
+  const [hoveredTextId, setHoveredTextId] = useState<string | null>(null);
+  const [draggingTextId, setDraggingTextId] = useState<string | null>(null);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const imgRef = useRef<HTMLImageElement | null>(null);
   const draftStrokeRef = useRef<ShotStroke | null>(null);
+  const textDragRef = useRef<{
+    id: string;
+    offsetX: number;
+    offsetY: number;
+  } | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const loadImage = useCallback((url: string) => {
@@ -308,12 +320,30 @@ export const ScreenshotStudio: React.FC<ScreenshotStudioProps> = ({
         ctx.fillStyle = st.color;
         ctx.textBaseline = 'middle';
         ctx.fillText(st.text, tx, ty);
+
+        if (st.id === hoveredTextId || st.id === draggingTextId) {
+          const pad = 5 * scale;
+          ctx.save();
+          ctx.strokeStyle = st.id === draggingTextId ? '#14f195' : 'rgba(255, 255, 255, 0.9)';
+          ctx.lineWidth = 2 * scale;
+          ctx.setLineDash(st.id === draggingTextId ? [] : [6 * scale, 4 * scale]);
+          drawRoundedRect(
+            ctx,
+            tx - 10 * scale - pad,
+            ty - fs * 0.78 - pad,
+            tw + 20 * scale + pad * 2,
+            fs * 1.56 + pad * 2,
+            11 * scale,
+          );
+          ctx.stroke();
+          ctx.restore();
+        }
       }
       ctx.restore();
     }
 
     ctx.restore();
-  }, [backdropId, deviceFrame, paddingPct, radiusPx, strokes]);
+  }, [backdropId, deviceFrame, draggingTextId, hoveredTextId, paddingPct, radiusPx, strokes]);
 
   useEffect(() => {
     renderCanvas();
@@ -333,6 +363,66 @@ export const ScreenshotStudio: React.FC<ScreenshotStudioProps> = ({
       x: Math.max(0, Math.min(1, (cx - padX) / img.naturalWidth)),
       y: Math.max(0, Math.min(1, (cy - padY - barH) / img.naturalHeight)),
     };
+  };
+
+  const hitTestTextStroke = (pt: { x: number; y: number }): ShotStroke | null => {
+    const img = imgRef.current;
+    const canvas = canvasRef.current;
+    if (!img || !canvas) return null;
+    const ctx = canvas.getContext('2d');
+    const srcW = img.naturalWidth || 1280;
+    const srcH = img.naturalHeight || 720;
+    const scale = srcH / 720;
+    const fs = Math.round(24 * scale);
+
+    for (let i = strokes.length - 1; i >= 0; i--) {
+      const st = strokes[i];
+      if (st.tool !== 'text' || !st.text || !st.points[0]) continue;
+      let tw = st.text.length * fs * 0.6;
+      if (ctx) {
+        ctx.save();
+        ctx.font = `700 ${fs}px -apple-system, BlinkMacSystemFont, Inter, sans-serif`;
+        tw = ctx.measureText(st.text).width;
+        ctx.restore();
+      }
+      const px = pt.x * srcW;
+      const py = pt.y * srcH;
+      const tx = st.points[0].x * srcW;
+      const ty = st.points[0].y * srcH;
+      if (
+        px >= tx - 14 * scale &&
+        px <= tx + tw + 14 * scale &&
+        py >= ty - fs * 0.9 &&
+        py <= ty + fs * 0.9
+      ) {
+        return st;
+      }
+    }
+    return null;
+  };
+
+  const commitShotText = () => {
+    if (!textDraft) return;
+    const val = textDraft.value.trim();
+    if (textDraft.editId) {
+      setStrokes((prev) =>
+        val
+          ? prev.map((s) => (s.id === textDraft.editId ? { ...s, text: val } : s))
+          : prev.filter((s) => s.id !== textDraft.editId),
+      );
+    } else if (val) {
+      setStrokes((prev) => [
+        ...prev,
+        {
+          id: `txt_${Date.now()}`,
+          tool: 'text',
+          color,
+          points: [{ x: textDraft.x, y: textDraft.y }],
+          text: val,
+        },
+      ]);
+    }
+    setTextDraft(null);
   };
 
   const handleCopyPng = useCallback(async () => {
@@ -595,6 +685,22 @@ export const ScreenshotStudio: React.FC<ScreenshotStudioProps> = ({
               ref={canvasRef}
               onPointerDown={(e) => {
                 const pt = toNorm(e);
+                const hit = hitTestTextStroke(pt);
+                if (hit && hit.points[0]) {
+                  e.preventDefault();
+                  textDragRef.current = {
+                    id: hit.id,
+                    offsetX: pt.x - hit.points[0].x,
+                    offsetY: pt.y - hit.points[0].y,
+                  };
+                  setDraggingTextId(hit.id);
+                  try {
+                    e.currentTarget.setPointerCapture(e.pointerId);
+                  } catch {
+                    // Ignore
+                  }
+                  return;
+                }
                 if (tool === 'text') {
                   e.preventDefault();
                   setTextDraft({ x: pt.x, y: pt.y, value: '' });
@@ -609,8 +715,21 @@ export const ScreenshotStudio: React.FC<ScreenshotStudioProps> = ({
                 renderCanvas();
               }}
               onPointerMove={(e) => {
-                if (!draftStrokeRef.current) return;
                 const pt = toNorm(e);
+                if (textDragRef.current) {
+                  const drag = textDragRef.current;
+                  const nx = Math.max(0.02, Math.min(0.96, pt.x - drag.offsetX));
+                  const ny = Math.max(0.04, Math.min(0.96, pt.y - drag.offsetY));
+                  setStrokes((prev) =>
+                    prev.map((s) => (s.id === drag.id ? { ...s, points: [{ x: nx, y: ny }] } : s)),
+                  );
+                  return;
+                }
+                if (!draftStrokeRef.current) {
+                  const hit = hitTestTextStroke(pt);
+                  setHoveredTextId(hit?.id ?? null);
+                  return;
+                }
                 const d = draftStrokeRef.current;
                 if (d.tool === 'pen' || d.tool === 'highlight') {
                   d.points.push(pt);
@@ -621,12 +740,38 @@ export const ScreenshotStudio: React.FC<ScreenshotStudioProps> = ({
                 renderCanvas();
               }}
               onPointerUp={() => {
+                if (textDragRef.current) {
+                  textDragRef.current = null;
+                  setDraggingTextId(null);
+                  return;
+                }
                 if (!draftStrokeRef.current) return;
                 const finished = draftStrokeRef.current;
                 draftStrokeRef.current = null;
                 setStrokes((prev) => [...prev, finished]);
               }}
-              className="max-h-[68vh] max-w-[90vw] cursor-crosshair rounded-xl shadow-2xl"
+              onDoubleClick={(e) => {
+                const pt = toNorm(e as unknown as React.PointerEvent<HTMLCanvasElement>);
+                const hit = hitTestTextStroke(pt);
+                if (hit && hit.points[0]) {
+                  e.preventDefault();
+                  setTextDraft({
+                    x: hit.points[0].x,
+                    y: hit.points[0].y,
+                    value: hit.text || '',
+                    editId: hit.id,
+                  });
+                }
+              }}
+              className={`max-h-[68vh] max-w-[90vw] rounded-xl shadow-2xl ${
+                draggingTextId
+                  ? 'cursor-grabbing'
+                  : hoveredTextId
+                    ? 'cursor-grab'
+                    : tool === 'text'
+                      ? 'cursor-text'
+                      : 'cursor-crosshair'
+              }`}
             />
 
             {textDraft && (
@@ -637,18 +782,9 @@ export const ScreenshotStudio: React.FC<ScreenshotStudioProps> = ({
                   onChange={(e) => setTextDraft({ ...textDraft, value: e.target.value })}
                   onKeyDown={(e) => {
                     e.stopPropagation();
-                    if (e.key === 'Enter' && textDraft.value.trim()) {
-                      setStrokes((prev) => [
-                        ...prev,
-                        {
-                          id: `txt_${Date.now()}`,
-                          tool: 'text',
-                          color,
-                          points: [{ x: textDraft.x, y: textDraft.y }],
-                          text: textDraft.value.trim(),
-                        },
-                      ]);
-                      setTextDraft(null);
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      commitShotText();
                     } else if (e.key === 'Escape') {
                       setTextDraft(null);
                     }
@@ -657,24 +793,10 @@ export const ScreenshotStudio: React.FC<ScreenshotStudioProps> = ({
                   className="w-44 bg-transparent text-xs text-white outline-none"
                 />
                 <button
-                  onClick={() => {
-                    if (textDraft.value.trim()) {
-                      setStrokes((prev) => [
-                        ...prev,
-                        {
-                          id: `txt_${Date.now()}`,
-                          tool: 'text',
-                          color,
-                          points: [{ x: textDraft.x, y: textDraft.y }],
-                          text: textDraft.value.trim(),
-                        },
-                      ]);
-                    }
-                    setTextDraft(null);
-                  }}
+                  onClick={commitShotText}
                   className="rounded-full bg-[#14f195] px-2.5 py-0.5 text-[10px] font-bold text-black"
                 >
-                  Add
+                  {textDraft.editId ? 'Save' : 'Add'}
                 </button>
               </div>
             )}

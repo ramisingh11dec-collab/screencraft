@@ -4,21 +4,22 @@
 
 **Local-first auto-zoom screen recorder, script-cut video editor, VoiceFlow dictation & live annotation studio — for every OS and browser.**
 
-[![Launch Web Studio](https://img.shields.io/badge/Launch_Web_Studio-ff5e3a?style=for-the-badge&logo=googlechrome&logoColor=white)](https://toolcraft-labs.github.io/screencraft/)
-[![Download Desktop](https://img.shields.io/badge/Download_Desktop-111319?style=for-the-badge&logo=github&logoColor=white)](https://github.com/toolcraft-labs/screencraft/releases/latest)
-[![MCP Server Ready](https://img.shields.io/badge/MCP_Server-14f195?style=for-the-badge&logo=modelcontextprotocol&logoColor=0b0c10)](#7-built-for-ai-coding-agents-mcp-server--cli)
+[![Chrome Web Store](https://img.shields.io/badge/Chrome_Web_Store-4285F4?style=for-the-badge&logo=googlechrome&logoColor=white)](https://chromewebstore.google.com/detail/screencraft-%E2%80%94-auto-zoom-s/oaiailmbikpgncjjciikhebnmobbogbc)
+[![Microsoft Edge Add-ons](https://img.shields.io/badge/Edge_Add--ons-0078D7?style=for-the-badge&logo=microsoftedge&logoColor=white)](https://microsoftedge.microsoft.com/addons/detail/screencraft-%E2%80%94-free-autoz/ciincajpoacbahhonjgmejdjdodalkmb)
+[![Launch Web Studio](https://img.shields.io/badge/Web_Studio-ff5e3a?style=for-the-badge&logo=vercel&logoColor=white)](https://toolcraft-labs.github.io/screencraft/)
+[![Download Desktop](https://img.shields.io/badge/Desktop_App-111319?style=for-the-badge&logo=github&logoColor=white)](https://github.com/toolcraft-labs/screencraft/releases/latest)
 
 [![Latest Release](https://img.shields.io/github/v/release/toolcraft-labs/screencraft?style=flat-square&color=ff5e3a&label=release)](https://github.com/toolcraft-labs/screencraft/releases/latest)
 [![CI Status](https://img.shields.io/github/actions/workflow/status/toolcraft-labs/screencraft/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/toolcraft-labs/screencraft/actions/workflows/ci.yml)
 [![GitHub Stars](https://img.shields.io/github/stars/toolcraft-labs/screencraft?style=flat-square&color=fbbf24)](https://github.com/toolcraft-labs/screencraft/stargazers)
 [![MIT License](https://img.shields.io/badge/license-MIT-14f195?style=flat-square)](./LICENSE)
-[![Platforms](https://img.shields.io/badge/platforms-macOS_%7C_Windows_%7C_Linux_%7C_Web_%7C_Chrome_%2F_Edge-1c1f29?style=flat-square)](#where-screencraft-runs)
+[![Platforms](https://img.shields.io/badge/platforms-macOS_%7C_Windows_%7C_Linux_%7C_Chrome_%7C_Edge_%7C_Web-1c1f29?style=flat-square)](#where-screencraft-runs)
 
 <br/>
 
-[![ScreenCraft v0.5 Auto-Zoom, Script Cut Editor, Focus Lens & VoiceFlow Studio](./docs/demo.gif)](https://toolcraft-labs.github.io/screencraft/)
+[![ScreenCraft Auto-Zoom, Script Cut Editor, Focus Lens & VoiceFlow Studio](./docs/demo.gif)](https://toolcraft-labs.github.io/screencraft/)
 
-**[Launch Browser Studio](https://toolcraft-labs.github.io/screencraft/)** · **[Desktop Releases (macOS · Windows · Linux)](https://github.com/toolcraft-labs/screencraft/releases/latest)** · **[Chrome / Edge Extension (v0.5.0)](https://github.com/toolcraft-labs/screencraft/releases/download/v0.5.0/ScreenCraft-Chrome-Edge-Extension-v0.5.0.zip)** · **[Full 1080p60 Demo MP4](https://github.com/toolcraft-labs/screencraft/releases/download/v0.5.0/ScreenCraft-Launch-Demo-1080p60.mp4)** · **[Changelog](./CHANGELOG.md)**
+**[Install on Chrome Web Store](https://chromewebstore.google.com/detail/screencraft-%E2%80%94-auto-zoom-s/oaiailmbikpgncjjciikhebnmobbogbc)** · **[Install on Edge Add-ons](https://microsoftedge.microsoft.com/addons/detail/screencraft-%E2%80%94-free-autoz/ciincajpoacbahhonjgmejdjdodalkmb)** · **[Launch Browser Studio](https://toolcraft-labs.github.io/screencraft/)** · **[Desktop Releases (macOS · Windows · Linux)](https://github.com/toolcraft-labs/screencraft/releases/latest)** · **[1080p60 Demo MP4](https://github.com/toolcraft-labs/screencraft/releases/download/v0.5.1/ScreenCraft-Launch-Demo-1080p60.mp4)** · **[Changelog](./CHANGELOG.md)**
 
 </div>
 
@@ -44,7 +45,7 @@ Unlike OS-locked tools that restrict you to one machine, the exact same ScreenCr
 
 ---
 
-## Studio Capabilities (`v0.5.0`)
+## Studio Capabilities (`v0.5.1`)
 
 ### 1. VoiceFlow Dictation, Custom Vocabulary Glossary & Live Narration Captions
 - **Speak prompts, scripts & notes anywhere (`⌘⇧D` Desktop / 1-click Extension pill):** Open VoiceFlow to dictate long AI prompts, PR descriptions, emails, or speaker notes using a reactive 9-bar audio pill with multi-language support — text is cleaned and copied/inserted right into your active input field (ChatGPT, Claude, GitHub, Gmail, Slack, VS Code) while keeping the mic closed whenever idle.
@@ -106,7 +107,7 @@ npm run mcp
 | Surface | Best For | Access |
 | --- | --- | --- |
 | **Browser Studio** | Zero-install recording, editing, captions & MP4/GIF export | [toolcraft-labs.github.io/screencraft](https://toolcraft-labs.github.io/screencraft/) |
-| **Chrome / Edge Extension (MV3)** | 1-click active-tab capture, live DOM Privacy Blur, on-page draw & instant tab screenshots | Unzip `ScreenCraft-Chrome-Edge-Extension-*.zip` → Load unpacked in `chrome://extensions` ([Privacy Policy](https://toolcraft-labs.github.io/screencraft/privacy.html)) |
+| **Chrome / Edge Extension (MV3)** | 1-click tab/screen capture, multi-tab floating toolbar, draggable text, live DOM Privacy Blur & VoiceFlow pill | [Chrome Web Store](https://chromewebstore.google.com/detail/screencraft-%E2%80%94-auto-zoom-s/oaiailmbikpgncjjciikhebnmobbogbc) · [Edge Add-ons](https://microsoftedge.microsoft.com/addons/detail/screencraft-%E2%80%94-free-autoz/ciincajpoacbahhonjgmejdjdodalkmb) · [Privacy Policy](https://toolcraft-labs.github.io/screencraft/privacy.html) |
 | **Native Desktop App** | OS-wide 60 Hz click & shortcut capture, live desktop annotation/whiteboard, custom area marquee, `⌘⇧6` screenshot studio | [Latest GitHub Releases](https://github.com/toolcraft-labs/screencraft/releases/latest) (macOS arm64/x64, Windows, Linux) |
 | **MCP Server & CLI** | Headless project automation & AI coding agent workflows | `npm run mcp` / `node mcp/cli.mjs` |
 

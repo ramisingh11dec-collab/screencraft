@@ -2,6 +2,7 @@
 import {
   ANNOTATION_COLORS,
   AnnotationStore,
+  measureTextStrokeRect,
   renderAnnotationsToCanvas,
   type AnnotationTool,
   type StrokeThickness,
@@ -49,7 +50,11 @@ type CursorFxMode = 'ripples' | 'halo' | 'spotlight' | 'off';
   let toastEl: HTMLDivElement | null = null;
   let textBoxEl: HTMLDivElement | null = null;
   let textInputEl: HTMLInputElement | null = null;
+  let textHandlesEl: HTMLDivElement | null = null;
   let textOpenedAtMs = 0;
+  let editingTextStrokeId: string | null = null;
+  let hoveredTextId: string | null = null;
+  let draggingTextId: string | null = null;
   let lastClientX = Math.round(window.innerWidth / 2);
   let lastClientY = Math.round(window.innerHeight / 2);
   let webcamBubbleEl: HTMLDivElement | null = null;
@@ -163,6 +168,132 @@ type CursorFxMode = 'ripples' | 'halo' | 'spotlight' | 'off';
     redrawCanvas();
   };
 
+  const syncTextHandles = (): void => {
+    if (!textHandlesEl) return;
+    const interactive = (activeTool === 'pointer' || activeTool === 'text') && !blurMode;
+    textHandlesEl.innerHTML = '';
+    if (!interactive || !recording) return;
+
+    const texts = store.getTextStrokes();
+    for (const st of texts) {
+      const rect = measureTextStrokeRect(st, canvasCtx);
+      if (!rect) continue;
+
+      const handle = document.createElement('div');
+      handle.className = `sc-text-handle${draggingTextId === st.id ? ' dragging' : ''}`;
+      handle.dataset.strokeId = st.id;
+      handle.style.left = `${rect.x - 4}px`;
+      handle.style.top = `${rect.y - 4}px`;
+      handle.style.width = `${rect.width + 8}px`;
+      handle.style.height = `${rect.height + 8}px`;
+      handle.title = 'Drag to move · Double-click to edit';
+      handle.innerHTML = `
+        <div class="sc-text-handle-tools">
+          <button type="button" data-txt-act="edit" title="Edit text">✎</button>
+          <button type="button" data-txt-act="del" title="Delete text">✕</button>
+        </div>
+      `;
+
+      handle.addEventListener('pointerenter', () => {
+        if (!draggingTextId) {
+          hoveredTextId = st.id;
+          redrawCanvas();
+        }
+      });
+      handle.addEventListener('pointerleave', () => {
+        if (hoveredTextId === st.id && !draggingTextId) {
+          hoveredTextId = null;
+          redrawCanvas();
+        }
+      });
+
+      handle.addEventListener('click', (ev) => {
+        const btn = (ev.target as HTMLElement)?.closest<HTMLElement>('[data-txt-act]');
+        if (!btn) return;
+        ev.preventDefault();
+        ev.stopPropagation();
+        if (btn.dataset.txtAct === 'del') {
+          store.deleteStroke(st.id);
+          if (hoveredTextId === st.id) hoveredTextId = null;
+          redrawCanvas();
+          syncTextHandles();
+        } else if (btn.dataset.txtAct === 'edit') {
+          const cur = store.getStrokeById(st.id);
+          if (cur?.points[0]) {
+            openFloatingTextAt(cur.points[0].x, cur.points[0].y, cur.id, cur.text || '');
+          }
+        }
+      });
+
+      handle.addEventListener('dblclick', (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        const cur = store.getStrokeById(st.id);
+        if (cur?.points[0]) {
+          openFloatingTextAt(cur.points[0].x, cur.points[0].y, cur.id, cur.text || '');
+        }
+      });
+
+      handle.addEventListener('pointerdown', (ev) => {
+        if (ev.button !== 0 || (ev.target as HTMLElement)?.closest('[data-txt-act]')) return;
+        ev.preventDefault();
+        ev.stopPropagation();
+        const cur = store.getStrokeById(st.id);
+        if (!cur || !cur.points[0]) return;
+
+        const startClientX = ev.clientX;
+        const startClientY = ev.clientY;
+        const origX = cur.points[0].x;
+        const origY = cur.points[0].y;
+        let moved = false;
+        draggingTextId = st.id;
+        hoveredTextId = st.id;
+        handle.classList.add('dragging');
+        try {
+          handle.setPointerCapture(ev.pointerId);
+        } catch {
+          // Ignore synthetic pointer errors
+        }
+
+        const onMove = (moveEv: PointerEvent) => {
+          const dx = moveEv.clientX - startClientX;
+          const dy = moveEv.clientY - startClientY;
+          if (!moved && Math.hypot(dx, dy) >= 2) {
+            moved = true;
+            store.beginMoveStroke(st.id);
+          }
+          if (!moved) return;
+          const nextX = Math.max(18, Math.min(window.innerWidth - 36, origX + dx));
+          const nextY = Math.max(24, Math.min(window.innerHeight - 24, origY + dy));
+          store.setStrokeOrigin(st.id, nextX, nextY);
+          const updated = store.getStrokeById(st.id);
+          const updatedRect = updated ? measureTextStrokeRect(updated, canvasCtx) : null;
+          if (updatedRect) {
+            handle.style.left = `${updatedRect.x - 4}px`;
+            handle.style.top = `${updatedRect.y - 4}px`;
+          }
+          redrawCanvas();
+        };
+
+        const onUp = () => {
+          handle.removeEventListener('pointermove', onMove);
+          handle.removeEventListener('pointerup', onUp);
+          handle.removeEventListener('pointercancel', onUp);
+          draggingTextId = null;
+          handle.classList.remove('dragging');
+          redrawCanvas();
+          syncTextHandles();
+        };
+
+        handle.addEventListener('pointermove', onMove);
+        handle.addEventListener('pointerup', onUp);
+        handle.addEventListener('pointercancel', onUp);
+      });
+
+      textHandlesEl.appendChild(handle);
+    }
+  };
+
   const redrawCanvas = (): void => {
     if (!canvasCtx) return;
     const now = performance.now();
@@ -173,6 +304,7 @@ type CursorFxMode = 'ripples' | 'halo' | 'spotlight' | 'off';
       window.innerHeight,
       store.getAllStrokes(),
       now,
+      { hoveredId: hoveredTextId, draggingId: draggingTextId },
     );
     if (store.hasEphemeral() || isDrawing) {
       if (!rafId) {
@@ -208,9 +340,15 @@ type CursorFxMode = 'ripples' | 'halo' | 'spotlight' | 'off';
   const commitFloatingText = (): void => {
     if (!textInputEl || !textBoxEl || !pendingTextPoint) return;
     const val = textInputEl.value.trim();
-    if (val) {
+    if (editingTextStrokeId) {
+      store.updateTextStroke(editingTextStrokeId, val);
+      editingTextStrokeId = null;
+      redrawCanvas();
+      syncTextHandles();
+    } else if (val) {
       store.addTextStroke(activeColor, pendingTextPoint.x, pendingTextPoint.y, val, performance.now(), activeThickness);
       redrawCanvas();
+      syncTextHandles();
     }
     pendingTextPoint = null;
     textInputEl.value = '';
@@ -219,15 +357,17 @@ type CursorFxMode = 'ripples' | 'halo' | 'spotlight' | 'off';
 
   const cancelFloatingText = (): void => {
     pendingTextPoint = null;
+    editingTextStrokeId = null;
     if (textInputEl) textInputEl.value = '';
     if (textBoxEl) textBoxEl.style.display = 'none';
   };
 
-  const openFloatingTextAt = (x: number, y: number): void => {
+  const openFloatingTextAt = (x: number, y: number, editId?: string, initialValue = ''): void => {
     if (!textInputEl || !textBoxEl) return;
-    if (pendingTextPoint && textInputEl.value.trim()) {
+    if (pendingTextPoint && !editId && textInputEl.value.trim()) {
       commitFloatingText();
     }
+    editingTextStrokeId = editId ?? null;
     pendingTextPoint = { x, y };
     textOpenedAtMs = performance.now();
     const safeX = Math.max(16, Math.min(window.innerWidth - 290, x));
@@ -236,8 +376,9 @@ type CursorFxMode = 'ripples' | 'halo' | 'spotlight' | 'off';
     textBoxEl.style.top = `${safeY}px`;
     textBoxEl.style.borderColor = activeColor;
     textBoxEl.style.display = 'flex';
-    textInputEl.value = '';
+    textInputEl.value = initialValue;
     textInputEl.focus();
+    textInputEl.select();
     requestAnimationFrame(() => {
       if (pendingTextPoint && textInputEl) textInputEl.focus();
     });
@@ -365,6 +506,7 @@ type CursorFxMode = 'ripples' | 'halo' | 'spotlight' | 'off';
         haloEl.style.top = `${lastClientY}px`;
       }
     }
+    syncTextHandles();
   };
 
   const setTool = (tool: AnnotationTool): void => {
@@ -581,6 +723,26 @@ type CursorFxMode = 'ripples' | 'halo' | 'spotlight' | 'off';
       .sc-text-ok:hover { filter: brightness(1.08); }
       .sc-text-cancel { background: rgba(255, 255, 255, 0.12); color: #d4d4d8; }
       .sc-text-cancel:hover { background: rgba(255, 69, 58, 0.25); color: #fff; }
+      .sc-text-handles { position: fixed; inset: 0; pointer-events: none; z-index: 12; }
+      .sc-text-handle {
+        position: fixed; pointer-events: auto; cursor: grab; border-radius: 13px;
+        background: transparent; transition: background 0.12s ease;
+      }
+      .sc-text-handle:hover { background: rgba(255, 255, 255, 0.04); }
+      .sc-text-handle.dragging { cursor: grabbing; }
+      .sc-text-handle-tools {
+        position: absolute; top: -24px; right: 0; display: flex; gap: 3px;
+        opacity: 0; pointer-events: none; transition: opacity 0.14s ease;
+      }
+      .sc-text-handle:hover .sc-text-handle-tools { opacity: 1; pointer-events: auto; }
+      .sc-text-handle.dragging .sc-text-handle-tools { opacity: 0; pointer-events: none; }
+      .sc-text-handle-tools button {
+        width: 21px; height: 21px; border-radius: 999px; border: 1px solid rgba(255,255,255,0.22);
+        background: rgba(17, 19, 25, 0.92); color: #f4f4f5; font-size: 10.5px; cursor: pointer;
+        display: inline-flex; align-items: center; justify-content: center;
+      }
+      .sc-text-handle-tools button:hover { background: #0a84ff; color: #fff; }
+      .sc-text-handle-tools button[data-txt-act="del"]:hover { background: #ff453a; }
       .sc-countdown {
         position: fixed; inset: 0; display: none; align-items: center; justify-content: center;
         background: rgba(9, 10, 14, 0.36); backdrop-filter: blur(6px); pointer-events: auto;
@@ -713,6 +875,10 @@ type CursorFxMode = 'ripples' | 'halo' | 'spotlight' | 'off';
     canvasEl.className = 'sc-canvas';
     canvasCtx = canvasEl.getContext('2d');
     shadow.appendChild(canvasEl);
+
+    textHandlesEl = document.createElement('div');
+    textHandlesEl.className = 'sc-text-handles';
+    shadow.appendChild(textHandlesEl);
 
     textBoxEl = document.createElement('div');
     textBoxEl.className = 'sc-text-box';
@@ -1026,12 +1192,15 @@ type CursorFxMode = 'ripples' | 'halo' | 'spotlight' | 'off';
       if (actBtn?.dataset.drawAction === 'undo') {
         store.undo();
         redrawCanvas();
+        syncTextHandles();
       } else if (actBtn?.dataset.drawAction === 'redo') {
         store.redo();
         redrawCanvas();
+        syncTextHandles();
       } else if (actBtn?.dataset.drawAction === 'clear') {
         store.clear();
         redrawCanvas();
+        syncTextHandles();
       }
     });
   };
@@ -1048,7 +1217,10 @@ type CursorFxMode = 'ripples' | 'halo' | 'spotlight' | 'off';
       }
       if (activeTool === 'eraser') {
         isErasing = true;
-        if (store.eraseAt(e.clientX, e.clientY)) redrawCanvas();
+        if (store.eraseAt(e.clientX, e.clientY)) {
+          redrawCanvas();
+          syncTextHandles();
+        }
         return;
       }
       isDrawing = true;
@@ -1062,7 +1234,10 @@ type CursorFxMode = 'ripples' | 'halo' | 'spotlight' | 'off';
     });
     canvasEl.addEventListener('pointermove', (e) => {
       if (isErasing) {
-        if (store.eraseAt(e.clientX, e.clientY)) redrawCanvas();
+        if (store.eraseAt(e.clientX, e.clientY)) {
+          redrawCanvas();
+          syncTextHandles();
+        }
         return;
       }
       if (!isDrawing) return;
@@ -1231,6 +1406,7 @@ type CursorFxMode = 'ripples' | 'halo' | 'spotlight' | 'off';
       if (ev.shiftKey) store.redo();
       else store.undo();
       redrawCanvas();
+      syncTextHandles();
       return;
     }
     if (!inInput && !ev.metaKey && !ev.ctrlKey && !ev.altKey) {
@@ -1332,23 +1508,30 @@ type CursorFxMode = 'ripples' | 'halo' | 'spotlight' | 'off';
     camDeviceId?: string;
     warning?: string;
     showDock?: boolean;
+    elapsedMs?: number;
+    paused?: boolean;
   }): void => {
     sessionAlive = true;
     webcamDeviceId = opts?.camDeviceId;
     mountOverlayHost();
     attachGlobalListeners();
     if (countdownEl) countdownEl.style.display = 'none';
+    const wasAlreadyRecording = recording;
     recording = true;
-    paused = false;
+    paused = Boolean(opts?.paused);
     micEnabled = opts?.micEnabled ?? true;
     pushToTalk = Boolean(opts?.pushToTalk);
     pttHeld = false;
-    clickCount = 0;
+    if (!wasAlreadyRecording) {
+      clickCount = 0;
+      store.clear();
+    }
     pausedAccumMs = 0;
-    pauseStartMs = null;
-    startPerfMs = performance.now();
-    store.clear();
+    const seedElapsed = Math.max(0, Number(opts?.elapsedMs) || 0);
+    startPerfMs = performance.now() - seedElapsed;
+    pauseStartMs = paused ? performance.now() : null;
     redrawCanvas();
+    syncTextHandles();
 
     if (opts?.webcamEnabled) {
       void mountWebcamBubble();
@@ -1438,12 +1621,20 @@ type CursorFxMode = 'ripples' | 'halo' | 'spotlight' | 'off';
           camDeviceId: msg.camDeviceId,
           warning: msg.warning,
           showDock: true,
+          elapsedMs: msg.elapsedMs,
+          paused: msg.paused,
         });
       } else if (msg.type === 'SC_OVERLAY_TEARDOWN') {
         teardownOverlay(msg.toast);
       } else if (msg.type === 'SC_TELEMETRY_BEGIN') {
         // Show the full floating annotation & blur dock in Studio-tab recording mode too!
-        beginRecordingSession({ showDock: true });
+        beginRecordingSession({
+          showDock: true,
+          micEnabled: msg.micEnabled,
+          webcamEnabled: msg.webcamEnabled,
+          elapsedMs: msg.elapsedMs,
+          paused: msg.paused,
+        });
       } else if (msg.type === 'SC_TELEMETRY_END') {
         teardownOverlay();
       }
@@ -1458,6 +1649,7 @@ type CursorFxMode = 'ripples' | 'halo' | 'spotlight' | 'off';
     addText: (x: number, y: number, text: string) => {
       store.addTextStroke(activeColor, x, y, text, performance.now(), activeThickness);
       redrawCanvas();
+      syncTextHandles();
     },
     getState: () => ({
       recording,

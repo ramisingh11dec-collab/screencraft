@@ -1,15 +1,17 @@
 # ScreenCraft — Chrome Web Store & Microsoft Edge Add-ons Submission Kit
 
-Use the exact copy, URLs, and assets below to publish **ScreenCraft** to BOTH stores:
-- **Chrome Web Store:** https://chrome.google.com/webstore/devconsole ($5 one-time fee ≈ ₹430–₹450)
-- **Microsoft Edge Add-ons:** https://partner.microsoft.com/en-us/dashboard/microsoftedge/overview (**$0 FREE**)
+Use the exact copy, URLs, and assets below to publish & update **ScreenCraft** on BOTH live stores:
+- **Chrome Web Store (Live):** https://chromewebstore.google.com/detail/screencraft-%E2%80%94-auto-zoom-s/oaiailmbikpgncjjciikhebnmobbogbc
+- **Microsoft Edge Add-ons (Live):** https://microsoftedge.microsoft.com/addons/detail/screencraft-%E2%80%94-free-autoz/ciincajpoacbahhonjgmejdjdodalkmb
+- **Chrome Developer Console:** https://chrome.google.com/webstore/devconsole
+- **Edge Partner Center:** https://partner.microsoft.com/en-us/dashboard/microsoftedge/overview
 
 ---
 
 ## 1. Upload Package & Visual Assets
 
 - **Extension ZIP (same file for Chrome & Edge):**
-  `release/ScreenCraft-Chrome-Edge-Extension-v0.5.0.zip`
+  `release/ScreenCraft-Chrome-Edge-Extension-v0.5.1.zip`
 - **Screenshots (`1280×800`, upload all 4):**
   - `release/store-assets/screenshot-1-autozoom.png`
   - `release/store-assets/screenshot-4-overlay.png`
@@ -82,6 +84,7 @@ Need OS-wide auto-zoom & live desktop drawing across apps like VS Code, Figma, a
   - **`offscreen`**: `Used to host a temporary local MV3 offscreen document (offscreen.html) that runs MediaRecorder and mixes optional microphone + tab audio locally while the popup is closed during an active tab recording. Closed immediately when recording stops.`
   - **`scripting`**: `Used to inject the isolated Shadow-DOM in-page recording toolbar (content-studio-overlay.js) and click-coordinate auto-zoom tracker solely into the active tab during recording so users can draw, blur sensitive elements, use cursor spotlight, and capture auto-zoom clicks. Everything is removed immediately when recording stops.`
   - **`storage`**: `Used exclusively to persist the user's local recorder preferences (microphone device, tab audio, camera bubble, countdown, and Push-to-Talk toggles) in chrome.storage.local.`
-  - **`tabs`**: `Used to read the active tab's title/URL for display in the popup and to open the local ScreenCraft Studio editor tab (index.html) when a recording completes.`
-  - **Remote code (`Are you using remote code?`)**: Select **No, I am not using remote code.**
+  - **`tabs`**: `Used to read the active tab's title/URL for display in the popup, track tab switches during Screen recording so the floating toolbar follows the user to the tab they are recording, and open the local ScreenCraft Studio editor tab (index.html) when a recording completes.`
+  - **`host_permissions` (`http://*/*`, `https://*/*`)**: `Required so that when a user selects a specific webpage tab in Chrome's Screen/Tab picker or navigates/switches between tabs during an active recording, ScreenCraft can inject and keep the floating recording controls (Pause, Finish, Highlight, Draw, Draggable Text, Privacy Blur) and click auto-zoom telemetry visible on the active webpage tab. Zero scripts run when not actively recording or dictating.`
+  - **Remote code (`Are you using remote code?`)**: Select **No, I am not using remote code.** (All JS and ONNX Runtime WASM binaries are bundled locally inside the extension package.)
   - **Data Usage disclosures**: Check **None — this extension does not collect or transmit any user data.**
