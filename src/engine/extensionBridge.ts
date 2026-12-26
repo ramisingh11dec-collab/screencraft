@@ -105,10 +105,25 @@ export function consumeStoredExtensionRecording(
 }
 
 export interface ExtensionTelemetrySession {
-  notifyCountdown: (seconds: number, opts?: { micEnabled?: boolean; webcamEnabled?: boolean }) => void;
+  notifyCountdown: (
+    seconds: number,
+    opts?: {
+      micEnabled?: boolean;
+      webcamEnabled?: boolean;
+      focusTargetTab?: boolean;
+      capturedSurface?: 'browser' | 'window' | 'monitor';
+      capturedTrackLabel?: string;
+    },
+  ) => void;
   start: (
     startWallMs: number,
-    options?: { focusTargetTab?: boolean; micEnabled?: boolean; webcamEnabled?: boolean },
+    options?: {
+      focusTargetTab?: boolean;
+      micEnabled?: boolean;
+      webcamEnabled?: boolean;
+      capturedSurface?: 'browser' | 'window' | 'monitor';
+      capturedTrackLabel?: string;
+    },
   ) => void;
   pause: () => void;
   resume: (additionalPausedMs: number) => void;
@@ -125,6 +140,7 @@ export function createExtensionTelemetrySession(
   targetTabId: number | undefined,
   onTick?: (tick: { totalPoints: number; clickCount: number; lastClickMs?: number }) => void,
   onOverlayCmd?: (cmd: OverlayCommand, payload?: { enabled?: boolean }) => void,
+  onCountdownDone?: () => void,
 ): ExtensionTelemetrySession {
   const runtime = getChromeRuntime();
   let active = false;
@@ -158,9 +174,11 @@ export function createExtensionTelemetrySession(
       viewport?: { width: number; height: number; dpr: number };
     };
 
-    // Route Pause / Resume / Mic / Restart / Discard / Finish commands from the floating tab dock!
+    // Route Pause / Resume / Mic / Restart / Discard / Finish / Countdown-Done commands from the floating tab dock!
     if (msg.type === 'SC_STUDIO_OVERLAY_CMD' && msg.command) {
-      if (msg.command === 'set-mic') {
+      if (msg.command === 'countdown-done') {
+        onCountdownDone?.();
+      } else if (msg.command === 'set-mic') {
         onOverlayCmd?.('toggle-mic', { enabled: msg.enabled });
       } else if (
         msg.command === 'stop' ||
@@ -216,9 +234,13 @@ export function createExtensionTelemetrySession(
       if (runtime) {
         runtime.sendMessage({
           type: 'SC_STUDIO_COUNTDOWN',
+          tabId: targetTabId,
           seconds,
           micEnabled: opts?.micEnabled,
           webcamEnabled: opts?.webcamEnabled,
+          focusTargetTab: Boolean(opts?.focusTargetTab),
+          capturedSurface: opts?.capturedSurface,
+          capturedTrackLabel: opts?.capturedTrackLabel,
         });
       }
     },
@@ -237,6 +259,8 @@ export function createExtensionTelemetrySession(
           focusTargetTab: Boolean(options?.focusTargetTab),
           micEnabled: options?.micEnabled,
           webcamEnabled: options?.webcamEnabled,
+          capturedSurface: options?.capturedSurface,
+          capturedTrackLabel: options?.capturedTrackLabel,
         });
       }
     },

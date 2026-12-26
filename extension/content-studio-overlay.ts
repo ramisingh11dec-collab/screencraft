@@ -1515,6 +1515,10 @@ type CursorFxMode = 'ripples' | 'halo' | 'spotlight' | 'off';
     webcamDeviceId = opts?.camDeviceId;
     mountOverlayHost();
     attachGlobalListeners();
+    if (countdownInterval) {
+      clearInterval(countdownInterval);
+      countdownInterval = null;
+    }
     if (countdownEl) countdownEl.style.display = 'none';
     const wasAlreadyRecording = recording;
     recording = true;

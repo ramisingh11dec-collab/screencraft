@@ -247,6 +247,7 @@ export const RecorderView: React.FC<RecorderViewProps> = ({ onOpenProject }) => 
   const sourcesCountRef = useRef<number>(0);
   const extTelemetryRef = useRef<ExtensionTelemetrySession | null>(null);
   const handleOverlayCommandRef = useRef<(cmd: OverlayCommand) => void>(() => {});
+  const countdownDoneRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
     if (!extCtx.isExtension || window.electronAPI) return undefined;
@@ -263,6 +264,9 @@ export const RecorderView: React.FC<RecorderViewProps> = ({ onOpenProject }) => 
           return;
         }
         handleOverlayCommandRef.current(cmd);
+      },
+      () => {
+        countdownDoneRef.current?.();
       },
     );
     extTelemetryRef.current = session;
@@ -1035,17 +1039,52 @@ export const RecorderView: React.FC<RecorderViewProps> = ({ onOpenProject }) => 
         screenStream = await navigator.mediaDevices.getUserMedia(constraints);
       } else {
         // Pass `video: true` without strict frameRate so macOS ScreenCaptureKit ProMotion/Retina
-        // streams start immediately without constraint stalls. Exclude the Studio tab itself in browsers.
-        screenStream = await navigator.mediaDevices.getDisplayMedia({
+        // streams start immediately without constraint stalls. In browsers/extensions, attach
+        // CaptureController + focus-captured-surface so Chrome/Edge immediately navigates to the
+        // picked Tab or OS Window the moment the user clicks Share!
+        const CaptureCtrlCtor = (
+          window as unknown as {
+            CaptureController?: new () => {
+              setFocusBehavior?: (b: 'focus-captured-surface' | 'no-focus-change') => void;
+            };
+          }
+        ).CaptureController;
+        const captureController =
+          !window.electronAPI && CaptureCtrlCtor ? new CaptureCtrlCtor() : undefined;
+
+        const displayOpts = {
           video: true,
           audio: systemAudioEnabled,
-          ...(!window.electronAPI ? ({ selfBrowserSurface: 'exclude' } as DisplayMediaStreamOptions) : {}),
-        });
+          ...(!window.electronAPI
+            ? {
+                selfBrowserSurface: 'exclude',
+                surfaceSwitching: 'include',
+                ...(captureController ? { controller: captureController } : {}),
+              }
+            : {}),
+        } as DisplayMediaStreamOptions;
+
+        screenStream = await navigator.mediaDevices.getDisplayMedia(displayOpts);
+        // MUST be called synchronously right after getDisplayMedia resolves per W3C spec!
+        try {
+          captureController?.setFocusBehavior?.('focus-captured-surface');
+        } catch {
+          // Ignore on surfaces/browsers where setFocusBehavior is unsupported
+        }
       }
       activeStreamsRef.current.push(screenStream);
 
       // Automatically stop recording if user stops sharing from macOS menu bar
       const primaryVideoTrack = screenStream.getVideoTracks()[0];
+      const primaryTrackSettings = primaryVideoTrack?.getSettings?.() as
+        | (MediaTrackSettings & { displaySurface?: 'browser' | 'window' | 'monitor' })
+        | undefined;
+      const capturedSurface = primaryTrackSettings?.displaySurface;
+      const capturedTrackLabel = primaryVideoTrack?.label || '';
+      const shouldFocusCapturedTab =
+        !window.electronAPI &&
+        capturedSurface !== 'window' &&
+        capturedSurface !== 'monitor';
       if (primaryVideoTrack) {
         primaryVideoTrack.onended = () => {
           if (isRecordingRef.current) {
@@ -1153,10 +1192,20 @@ export const RecorderView: React.FC<RecorderViewProps> = ({ onOpenProject }) => 
         }
       }
 
-      // 3. Step Studio window aside (click-through + excluded from ScreenCaptureKit, NOT occluded!)
-      // and float the always-on-top Recording Overlay HUD.
+      // 3. Step Studio window aside (click-through + excluded from ScreenCaptureKit, NOT occluded!),
+      // navigate directly to the chosen Window / Display, and float the bottom Recording Overlay HUD on that display!
       if (window.electronAPI) {
-        await window.electronAPI.showOverlay({ hideMainWindow: true });
+        const targetDisplayId =
+          captureMode === 'region' && customRegion
+            ? customRegion.displayId
+            : selectedSource?.displayId;
+        await window.electronAPI.showOverlay({
+          hideMainWindow: true,
+          targetSourceId: selectedSource?.id,
+          targetSourceName: selectedSource?.name,
+          targetSourceKind: selectedSource?.kind,
+          targetDisplayId,
+        });
         if (!countdownEnabled) {
           await new Promise((r) => setTimeout(r, 200));
         }
@@ -1168,13 +1217,30 @@ export const RecorderView: React.FC<RecorderViewProps> = ({ onOpenProject }) => 
           extTelemetryRef.current.notifyCountdown(3, {
             micEnabled: micEnabledRef.current,
             webcamEnabled,
+            focusTargetTab: shouldFocusCapturedTab,
+            capturedSurface,
+            capturedTrackLabel,
           });
         }
         await new Promise<void>((resolve, reject) => {
-          let count = 3;
+          const totalDurationMs = 3 * 820;
+          const startedAt = Date.now();
+          let settled = false;
+          const finishCountdown = () => {
+            if (settled) return;
+            settled = true;
+            countdownDoneRef.current = null;
+            if (countdownTimerRef.current) {
+              clearInterval(countdownTimerRef.current);
+              countdownTimerRef.current = null;
+            }
+            resolve();
+          };
+          countdownDoneRef.current = finishCountdown;
+
           pushOverlayState({
             phase: 'countdown',
-            countdownValue: count,
+            countdownValue: 3,
             elapsedMs: 0,
             clickCount: 0,
             telemetryPoints: 0,
@@ -1182,13 +1248,13 @@ export const RecorderView: React.FC<RecorderViewProps> = ({ onOpenProject }) => 
             micEnabled: micEnabledRef.current,
           });
 
+          // Wall-clock driven check prevents background-tab setInterval throttling from delaying start!
           countdownTimerRef.current = setInterval(() => {
-            count -= 1;
-            if (count <= 0) {
-              if (countdownTimerRef.current) clearInterval(countdownTimerRef.current);
-              countdownTimerRef.current = null;
-              resolve();
+            const remainingMs = totalDurationMs - (Date.now() - startedAt);
+            if (remainingMs <= 0) {
+              finishCountdown();
             } else {
+              const count = Math.max(1, Math.min(3, Math.ceil(remainingMs / 820)));
               pushOverlayState({
                 phase: 'countdown',
                 countdownValue: count,
@@ -1199,11 +1265,14 @@ export const RecorderView: React.FC<RecorderViewProps> = ({ onOpenProject }) => 
                 micEnabled: micEnabledRef.current,
               });
             }
-          }, 820);
+          }, 250);
 
           // If user clicks cancel on countdown overlay
           handleOverlayCommandRef.current = (cmd) => {
             if (cmd === 'discard') {
+              if (settled) return;
+              settled = true;
+              countdownDoneRef.current = null;
               if (countdownTimerRef.current) clearInterval(countdownTimerRef.current);
               countdownTimerRef.current = null;
               reject(new DOMException('Countdown canceled', 'AbortError'));
@@ -1264,9 +1333,11 @@ export const RecorderView: React.FC<RecorderViewProps> = ({ onOpenProject }) => 
         if (res.warning) setWarning(res.warning);
       } else if (extTelemetryRef.current) {
         extTelemetryRef.current.start(Date.now(), {
-          focusTargetTab: extCtx.canTrackClicks && extCtx.mode === 'tab',
+          focusTargetTab: shouldFocusCapturedTab,
           micEnabled: micEnabledRef.current,
           webcamEnabled,
+          capturedSurface,
+          capturedTrackLabel,
         });
       }
 

@@ -809,11 +809,11 @@ async function runSuite() {
     assert(dragCoords.initialIndex > 0, `Expected slide to start after index 0 before drag test, got ${dragCoords.initialIndex}`);
 
     mainWin.webContents.sendInputEvent({ type: 'mouseDown', x: dragCoords.startX, y: dragCoords.startY, button: 'left', clickCount: 1 });
-    await sleep(50);
-    mainWin.webContents.sendInputEvent({ type: 'mouseMove', x: Math.round((dragCoords.startX + dragCoords.endX) / 2), y: dragCoords.endY, button: 'left' });
-    await sleep(50);
-    mainWin.webContents.sendInputEvent({ type: 'mouseMove', x: dragCoords.endX, y: dragCoords.endY, button: 'left' });
-    await sleep(50);
+    await sleep(60);
+    mainWin.webContents.sendInputEvent({ type: 'mouseMove', x: Math.round((dragCoords.startX + dragCoords.endX) / 2), y: dragCoords.endY, button: 'left', modifiers: ['leftButtonDown'] });
+    await sleep(60);
+    mainWin.webContents.sendInputEvent({ type: 'mouseMove', x: dragCoords.endX, y: dragCoords.endY, button: 'left', modifiers: ['leftButtonDown'] });
+    await sleep(60);
     mainWin.webContents.sendInputEvent({ type: 'mouseUp', x: dragCoords.endX, y: dragCoords.endY, button: 'left', clickCount: 1 });
     await sleep(250);
 
@@ -1751,6 +1751,165 @@ async function runSuite() {
     assert(
       studioDragRes.hasGrabCursor && !studioDragRes.oldSpotGrab && studioDragRes.newSpotGrab,
       `Studio placed text hover/drag failed: ${JSON.stringify(studioDragRes)}`,
+    );
+  });
+
+  // =========================================================================
+  // TEST 14: Desktop Target-Window Focus & Extension Auto-Navigate + Bottom Bar State Machine
+  // =========================================================================
+  await testCase('14. Desktop & Extension Auto-Navigate to Recorded Window/Tab + Bottom Bar Sync', async () => {
+    const vm = require('node:vm');
+    const mainBundle = fs.readFileSync(path.join(projectRoot, 'dist-electron', 'main.cjs'), 'utf8');
+    assert(
+      mainBundle.includes('focusCaptureTarget') &&
+        mainBundle.includes('resolveTargetDisplay') &&
+        mainBundle.includes('lastOverlayState'),
+      'Desktop main bundle missing target-window focus, multi-display overlay placement, or initial state replay',
+    );
+
+    const extDir = path.join(projectRoot, 'dist-extension');
+    const bgSource = fs.readFileSync(path.join(extDir, 'background.js'), 'utf8');
+
+    // Execute real compiled MV3 background.js inside a faithful chrome.* harness!
+    const tabsMap = new Map([
+      [10, { id: 10, windowId: 1, active: false, url: 'https://app.example.com/dashboard', title: 'Acme Dashboard' }],
+      [20, { id: 20, windowId: 1, active: true, url: 'chrome-extension://test-id/index.html?ext=1&mode=screen', title: 'ScreenCraft Studio' }],
+      [30, { id: 30, windowId: 1, active: false, url: 'https://docs.example.com/guide', title: 'Docs Guide' }],
+    ]);
+    const focusedTabs = [];
+    const injectedFiles = [];
+    const tabMessages = [];
+    let msgListener = null;
+    let activatedListener = null;
+
+    const mockChrome = {
+      action: {
+        setBadgeText: () => {},
+        setBadgeBackgroundColor: () => {},
+      },
+      storage: {
+        session: {
+          _store: {},
+          set: async (obj) => Object.assign(mockChrome.storage.session._store, obj),
+          get: async (k) => ({ [k]: mockChrome.storage.session._store[k] }),
+          remove: async (k) => { delete mockChrome.storage.session._store[k]; },
+        },
+        local: { set: async () => {}, get: async () => ({}) },
+      },
+      windows: {
+        WINDOW_ID_NONE: -1,
+        update: async () => ({}),
+        getAll: (_q, cb) => cb && cb([{ id: 1 }]),
+        onRemoved: { addListener: () => {} },
+        onFocusChanged: { addListener: () => {} },
+      },
+      tabs: {
+        get: async (id) => tabsMap.get(id),
+        query: async (q) => {
+          const all = [...tabsMap.values()];
+          return all.filter((t) => (q.active !== undefined ? t.active === q.active : true));
+        },
+        update: async (id, props) => {
+          if (props.active) {
+            for (const t of tabsMap.values()) t.active = t.id === id;
+            focusedTabs.push(id);
+          }
+          return tabsMap.get(id);
+        },
+        sendMessage: (tabId, payload, cb) => {
+          tabMessages.push({ tabId, payload });
+          if (cb) cb();
+        },
+        onRemoved: { addListener: () => {} },
+        onActivated: { addListener: (fn) => { activatedListener = fn; } },
+        onUpdated: { addListener: () => {} },
+      },
+      scripting: {
+        executeScript: async ({ target, files }) => {
+          injectedFiles.push({ tabId: target.tabId, files });
+        },
+      },
+      runtime: {
+        lastError: null,
+        getURL: (p) => `chrome-extension://test-id/${p}`,
+        sendMessage: (_m, cb) => cb && cb({ ok: true }),
+        onMessage: { addListener: (fn) => { msgListener = fn; } },
+      },
+    };
+
+    const ctx = vm.createContext({ chrome: mockChrome, console, setTimeout, clearTimeout, Date, URLSearchParams });
+    vm.runInContext(bgSource, ctx);
+    assert(typeof msgListener === 'function' && typeof activatedListener === 'function', 'Extension background listeners failed to register');
+
+    const sendRuntime = (msg, senderTabId = 20) =>
+      new Promise((resolve) => {
+        const ret = msgListener(msg, { tab: { id: senderTabId } }, (r) => resolve(r));
+        if (!ret) resolve(undefined);
+      });
+
+    // 1. Studio tab (id 20) starts countdown with focusTargetTab=true while still stuck on Studio tab ->
+    // MUST navigate to webpage tab 10 AND inject floating overlay + start countdown!
+    await sendRuntime({
+      type: 'SC_STUDIO_COUNTDOWN',
+      tabId: 10,
+      seconds: 3,
+      micEnabled: true,
+      webcamEnabled: false,
+      focusTargetTab: true,
+      capturedSurface: 'browser',
+      capturedTrackLabel: 'Acme Dashboard',
+    }, 20);
+    await sleep(30);
+
+    assert(focusedTabs.includes(10), `Expected background.js to navigate from Studio tab 20 to target tab 10; focused=${JSON.stringify(focusedTabs)}`);
+    assert(
+      injectedFiles.some((x) => x.tabId === 10 && x.files.includes('content-studio-overlay.js')),
+      `Expected overlay injected on tab 10; injected=${JSON.stringify(injectedFiles)}`,
+    );
+    assert(
+      tabMessages.some((m) => m.tabId === 10 && m.payload.type === 'SC_OVERLAY_START_COUNTDOWN'),
+      'Expected SC_OVERLAY_START_COUNTDOWN sent to tab 10',
+    );
+
+    // 2. Foreground tab finishes countdown -> MUST forward countdown-done back to Studio tab 20
+    await sendRuntime({ type: 'SC_OVERLAY_COUNTDOWN_DONE' }, 10);
+    await sleep(20);
+    assert(
+      tabMessages.some((m) => m.tabId === 20 && m.payload.type === 'SC_STUDIO_OVERLAY_CMD' && m.payload.command === 'countdown-done'),
+      'Expected countdown-done forwarded to Studio tab 20',
+    );
+
+    // 3. Studio tab starts recording -> MUST mount bottom bar (SC_OVERLAY_RECORDING_STARTED) on tab 10
+    await sendRuntime({
+      type: 'SC_TELEMETRY_START',
+      tabId: 10,
+      focusTargetTab: true,
+      micEnabled: true,
+      capturedSurface: 'browser',
+    }, 20);
+    await sleep(30);
+    assert(
+      tabMessages.some((m) => m.tabId === 10 && m.payload.type === 'SC_OVERLAY_RECORDING_STARTED'),
+      'Expected floating bottom bar started on tab 10',
+    );
+
+    // 4. User switches to tab 30 mid-recording -> MUST tear down tab 10 and mount bottom bar on tab 30!
+    for (const t of tabsMap.values()) t.active = t.id === 30;
+    activatedListener({ tabId: 30 });
+    await sleep(30);
+    assert(
+      tabMessages.some((m) => m.tabId === 10 && m.payload.type === 'SC_OVERLAY_TEARDOWN') &&
+        tabMessages.some((m) => m.tabId === 30 && m.payload.type === 'SC_OVERLAY_RECORDING_STARTED'),
+      'Expected floating bottom bar to follow user seamlessly to tab 30',
+    );
+
+    // 5. User clicks Finish on tab 30 -> MUST stop Studio tab 20 and navigate back to Studio tab 20!
+    await sendRuntime({ type: 'SC_OVERLAY_CMD', command: 'stop' }, 30);
+    await sleep(30);
+    assert(
+      tabMessages.some((m) => m.tabId === 20 && m.payload.type === 'SC_STUDIO_OVERLAY_CMD' && m.payload.command === 'stop') &&
+        focusedTabs[focusedTabs.length - 1] === 20,
+      `Expected Finish to stop recording and return focus to Studio tab 20; focused=${JSON.stringify(focusedTabs)}`,
     );
   });
 

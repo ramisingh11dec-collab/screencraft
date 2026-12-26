@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "ScreenCraft — Auto-Zoom Screen Recorder",
   "short_name": "ScreenCraft",
-  "version": "0.5.2",
+  "version": "0.5.3",
   "description": "Auto-zoom screen recorder & video editor with live highlight, draw, text, privacy blur, spotlight & local 4K MP4/GIF export.",
   "icons": {
     "16": "icons/icon-16.png",

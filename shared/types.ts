@@ -453,7 +453,13 @@ export interface ElectronAPI {
   selectCaptureRegion: (displayId?: string) => Promise<CaptureRegion | null>;
   submitRegionSelection: (region: CaptureRegion | null) => void;
   onRegionSelectorInit: (cb: (metrics: DisplayMetrics) => void) => () => void;
-  showOverlay: (options?: { hideMainWindow?: boolean }) => Promise<void>;
+  showOverlay: (options?: {
+    hideMainWindow?: boolean;
+    targetSourceId?: string;
+    targetSourceName?: string;
+    targetSourceKind?: 'screen' | 'window';
+    targetDisplayId?: string;
+  }) => Promise<void>;
   hideOverlay: (options?: { restoreMainWindow?: boolean }) => Promise<void>;
   setOverlayDrawMode?: (enabled: boolean) => Promise<void>;
   updateOverlayState: (state: OverlayState) => void;

@@ -3,6 +3,14 @@
 All notable changes to **ScreenCraft** are documented in this file.
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [0.5.3] — 2026-12-26
+
+### Fixed
+- **Auto-Navigate to Recorded Window / Screen + Bottom Bar on Target Display (Desktop):** When starting a recording of any selected Window or Display, ScreenCraft Desktop now immediately activates and raises that exact target window/app to the foreground (macOS `CoreGraphics` + `AppKit` + `AXRaise`, Windows Win32 `SetForegroundWindow`, Linux `wmctrl`/`xdotool`), positions the floating bottom recording bar (`OverlayHUD`) on the exact display hosting the recorded window/screen, and replays initial overlay state on load so the bottom bar appears immediately.
+- **Auto-Navigate to Captured Tab / Window + Reliable Bottom Bar (Chrome/Edge Extension & Web Studio):** Added W3C `CaptureController.setFocusBehavior('focus-captured-surface')` + `surfaceSwitching: 'include'` on `getDisplayMedia`, explicit background-worker tab/window navigation fallback (`focusCapturedTabIfStuckOnStudio`), active `tabs.onActivated` + `windows.onFocusChanged` tracking during **both** the 3-2-1 countdown and recording phases, and `SC_OVERLAY_COUNTDOWN_DONE` -> `countdown-done` syncing so background-tab timer throttling never stalls countdown completion or hides the floating bottom bar.
+
+---
+
 ## [0.5.2] — 2026-12-26
 
 ### Fixed & Polished

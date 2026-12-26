@@ -17,6 +17,7 @@ import {
   systemPreferences,
   Tray,
 } from 'electron';
+import { execFile } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -56,6 +57,8 @@ protocol.registerSchemesAsPrivileged([
 
 let mainWindow: BrowserWindow | null = null;
 let overlayWindow: BrowserWindow | null = null;
+let activeOverlayDisplay: Electron.Display | null = null;
+let lastOverlayState: OverlayState | null = null;
 let regionWindow: BrowserWindow | null = null;
 let appTray: Tray | null = null;
 let pendingRegionResolve: ((region: CaptureRegion | null) => void) | null = null;
@@ -65,16 +68,247 @@ let telemetryRecorder: TelemetryRecorder;
 let projectStorage: ProjectStorage;
 const openFileHandles = new Map<string, fs.promises.FileHandle>();
 
-function createOverlayWindow(): BrowserWindow {
-  if (overlayWindow && !overlayWindow.isDestroyed()) {
-    return overlayWindow;
+interface OverlayShowOptions {
+  hideMainWindow?: boolean;
+  targetSourceId?: string;
+  targetSourceName?: string;
+  targetSourceKind?: 'screen' | 'window';
+  targetDisplayId?: string;
+}
+
+interface FocusedTargetResult {
+  focused: boolean;
+  bounds?: { x: number; y: number; width: number; height: number };
+}
+
+function runExecFileQuiet(
+  bin: string,
+  args: string[],
+  timeoutMs = 1200,
+): Promise<string | null> {
+  return new Promise((resolve) => {
+    try {
+      execFile(bin, args, { timeout: timeoutMs }, (err, stdout) => {
+        if (err) {
+          resolve(null);
+          return;
+        }
+        resolve(typeof stdout === 'string' ? stdout.trim() : '');
+      });
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
+/**
+ * Brings the selected capture Window or Display's foreground app to the front when recording begins
+ * so the user lands directly on the screen/window they chose with the floating bottom bar on top.
+ */
+async function focusCaptureTarget(
+  options?: OverlayShowOptions,
+  fallbackDisplay?: Electron.Display,
+): Promise<FocusedTargetResult> {
+  const sourceId = options?.targetSourceId || '';
+  const sourceName = options?.targetSourceName || '';
+  const sourceKind =
+    options?.targetSourceKind ??
+    (sourceId.startsWith('window:')
+      ? 'window'
+      : sourceId.startsWith('screen:')
+        ? 'screen'
+        : undefined);
+
+  if (process.platform === 'darwin') {
+    const windowIdMatch = /^window:(\d+):/.exec(sourceId);
+    const cgWindowId = windowIdMatch ? Number(windowIdMatch[1]) : 0;
+    const displayBounds = fallbackDisplay?.bounds ?? null;
+    const payload = JSON.stringify({
+      selfPid: process.pid,
+      cgWindowId,
+      sourceKind: sourceKind || 'screen',
+      sourceName,
+      displayBounds,
+    });
+    const jxaScript = `
+      ObjC.import('CoreGraphics');
+      ObjC.import('AppKit');
+      const cfg = JSON.parse(${JSON.stringify(payload)});
+      const result = { focused: false, bounds: null };
+      try {
+        const flags = cfg.cgWindowId > 0
+          ? $.kCGWindowListOptionAll
+          : ($.kCGWindowListOptionOnScreenOnly | $.kCGWindowListExcludeDesktopElements);
+        const raw = $.CGWindowListCopyWindowInfo(flags, 0);
+        const list = ObjC.deepUnwrap(ObjC.castRefToObject(raw)) || [];
+        let target = null;
+        if (cfg.cgWindowId > 0) {
+          target = list.find(w => Number(w.kCGWindowNumber) === cfg.cgWindowId) || null;
+        }
+        if (!target && cfg.sourceKind === 'window' && cfg.sourceName) {
+          const needle = cfg.sourceName.toLowerCase();
+          target = list.find(w =>
+            Number(w.kCGWindowLayer) === 0 &&
+            Number(w.kCGWindowOwnerPID) !== cfg.selfPid &&
+            ((w.kCGWindowName && String(w.kCGWindowName).toLowerCase().includes(needle)) ||
+             (w.kCGWindowOwnerName && String(w.kCGWindowOwnerName).toLowerCase() === needle))
+          ) || null;
+        }
+        if (!target) {
+          const ignoreOwners = new Set(['Window Server', 'Dock', 'Control Center', 'Notification Center', 'Spotlight', 'SystemUIServer']);
+          const candidates = list.filter(w =>
+            Number(w.kCGWindowLayer) === 0 &&
+            Number(w.kCGWindowOwnerPID) > 0 &&
+            Number(w.kCGWindowOwnerPID) !== cfg.selfPid &&
+            !ignoreOwners.has(String(w.kCGWindowOwnerName || '')) &&
+            w.kCGWindowBounds &&
+            Number(w.kCGWindowBounds.Width) > 80 &&
+            Number(w.kCGWindowBounds.Height) > 80
+          );
+          if (cfg.displayBounds) {
+            const db = cfg.displayBounds;
+            target = candidates.find(w => {
+              const b = w.kCGWindowBounds;
+              const cx = Number(b.X) + Number(b.Width) / 2;
+              const cy = Number(b.Y) + Number(b.Height) / 2;
+              return cx >= db.x && cx <= db.x + db.width && cy >= db.y && cy <= db.y + db.height;
+            }) || candidates[0] || null;
+          } else {
+            target = candidates[0] || null;
+          }
+        }
+        if (target && Number(target.kCGWindowOwnerPID) > 0) {
+          const pid = Number(target.kCGWindowOwnerPID);
+          if (target.kCGWindowBounds) {
+            result.bounds = {
+              x: Math.round(Number(target.kCGWindowBounds.X) || 0),
+              y: Math.round(Number(target.kCGWindowBounds.Y) || 0),
+              width: Math.round(Number(target.kCGWindowBounds.Width) || 0),
+              height: Math.round(Number(target.kCGWindowBounds.Height) || 0),
+            };
+          }
+          const runningApp = $.NSRunningApplication.runningApplicationWithProcessIdentifier(pid);
+          if (runningApp && !runningApp.isNil()) {
+            // NSApplicationActivateIgnoringOtherApps (2) | NSApplicationActivateAllWindows (1) for window mode
+            const opts = cfg.cgWindowId > 0 ? 3 : 2;
+            result.focused = Boolean(runningApp.activateWithOptions(opts));
+          }
+          // Best-effort AXRaise for specific multi-window apps (e.g. Chrome/VS Code) when Accessibility is granted
+          if (cfg.cgWindowId > 0 && cfg.sourceName) {
+            try {
+              const se = Application('System Events');
+              const proc = se.processes.whose({ unixId: pid })[0];
+              if (proc && proc.exists()) {
+                const wins = proc.windows();
+                const needle = cfg.sourceName.toLowerCase();
+                for (let i = 0; i < wins.length; i++) {
+                  const title = String(wins[i].name() || '').toLowerCase();
+                  if (title && (title === needle || title.includes(needle) || needle.includes(title))) {
+                    wins[i].actions['AXRaise'].perform();
+                    break;
+                  }
+                }
+              }
+            } catch (_) {}
+          }
+        }
+      } catch (_) {}
+      JSON.stringify(result);
+    `;
+    const out = await runExecFileQuiet('osascript', ['-l', 'JavaScript', '-e', jxaScript], 1200);
+    if (out) {
+      try {
+        const parsed = JSON.parse(out) as {
+          focused?: boolean;
+          bounds?: { x: number; y: number; width: number; height: number } | null;
+        };
+        return {
+          focused: Boolean(parsed.focused),
+          bounds:
+            parsed.bounds && parsed.bounds.width > 0 && parsed.bounds.height > 0
+              ? parsed.bounds
+              : undefined,
+        };
+      } catch {
+        // Ignore parse failures
+      }
+    }
+    return { focused: false };
   }
 
-  const primary = screen.getPrimaryDisplay();
+  if (process.platform === 'win32') {
+    const hwndMatch = /^window:(\d+):/.exec(sourceId);
+    if (hwndMatch) {
+      const hwnd = hwndMatch[1];
+      const ps = `
+        Add-Type @"
+        using System;
+        using System.Runtime.InteropServices;
+        public static class WinFocus {
+          [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+          [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
+        }
+"@
+        $h = [IntPtr]::new(${hwnd})
+        [WinFocus]::ShowWindow($h, 9) | Out-Null
+        [WinFocus]::SetForegroundWindow($h) | Out-Null
+      `;
+      await runExecFileQuiet(
+        'powershell.exe',
+        ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-Command', ps],
+        1500,
+      );
+      return { focused: true };
+    }
+    return { focused: false };
+  }
+
+  if (process.platform === 'linux') {
+    const xidMatch = /^window:(\d+):/.exec(sourceId);
+    if (xidMatch) {
+      const xid = xidMatch[1];
+      const wmRes = await runExecFileQuiet('wmctrl', ['-i', '-a', xid], 900);
+      if (wmRes === null) {
+        await runExecFileQuiet('xdotool', ['windowactivate', xid], 900);
+      }
+      return { focused: true };
+    }
+  }
+
+  return { focused: false };
+}
+
+function resolveTargetDisplay(
+  targetDisplayId?: string,
+  targetBounds?: { x: number; y: number; width: number; height: number },
+): Electron.Display {
+  const displays = screen.getAllDisplays();
+  if (targetBounds && targetBounds.width > 0 && targetBounds.height > 0) {
+    try {
+      return screen.getDisplayMatching(targetBounds);
+    } catch {
+      // Fallback below
+    }
+  }
+  if (targetDisplayId) {
+    const matched = displays.find((d) => String(d.id) === String(targetDisplayId));
+    if (matched) return matched;
+  }
+  return screen.getDisplayNearestPoint(screen.getCursorScreenPoint()) ?? screen.getPrimaryDisplay();
+}
+
+function createOverlayWindow(targetDisplay?: Electron.Display): BrowserWindow {
+  const display = targetDisplay ?? activeOverlayDisplay ?? screen.getPrimaryDisplay();
+  activeOverlayDisplay = display;
   const overlayW = 680;
   const overlayH = 108;
-  const x = Math.round(primary.workArea.x + (primary.workArea.width - overlayW) / 2);
-  const y = Math.round(primary.workArea.y + primary.workArea.height - overlayH - 22);
+  const x = Math.round(display.workArea.x + (display.workArea.width - overlayW) / 2);
+  const y = Math.round(display.workArea.y + display.workArea.height - overlayH - 22);
+
+  if (overlayWindow && !overlayWindow.isDestroyed()) {
+    overlayWindow.setBounds({ x, y, width: overlayW, height: overlayH });
+    return overlayWindow;
+  }
 
   overlayWindow = new BrowserWindow({
     width: overlayW,
@@ -114,8 +348,15 @@ function createOverlayWindow(): BrowserWindow {
     void overlayWindow.loadFile(path.join(__dirname, '../dist/index.html'), { hash: 'overlay' });
   }
 
+  overlayWindow.webContents.once('did-finish-load', () => {
+    if (lastOverlayState && overlayWindow && !overlayWindow.isDestroyed()) {
+      overlayWindow.webContents.send('overlay:state', lastOverlayState);
+    }
+  });
+
   overlayWindow.on('closed', () => {
     overlayWindow = null;
+    lastOverlayState = null;
   });
 
   return overlayWindow;
@@ -575,9 +816,8 @@ function registerIpcHandlers(): void {
     finish?.(region);
   });
 
-  ipcMain.handle('overlay:show', (_event, options?: { hideMainWindow?: boolean }) => {
-    const win = createOverlayWindow();
-    win.showInactive();
+  ipcMain.handle('overlay:show', async (_event, options?: OverlayShowOptions) => {
+    const initialDisplay = resolveTargetDisplay(options?.targetDisplayId);
     if (options?.hideMainWindow && mainWindow && !mainWindow.isDestroyed()) {
       // Keep macOS App Nap & Chromium compositor alive while making the Studio window
       // invisible, click-through, and excluded from ScreenCaptureKit capture!
@@ -591,6 +831,21 @@ function registerIpcHandlers(): void {
       mainWindow.blur();
       mainWindowParked = true;
     }
+
+    // Navigate directly to the selected Window or Display's foreground app so the user
+    // lands right on what they chose to record, then place the bottom bar on that exact screen!
+    let targetDisplay = initialDisplay;
+    if (options?.hideMainWindow) {
+      const focused = await focusCaptureTarget(options, initialDisplay);
+      if (focused.bounds) {
+        targetDisplay = resolveTargetDisplay(options?.targetDisplayId, focused.bounds);
+      }
+    }
+
+    const win = createOverlayWindow(targetDisplay);
+    win.setAlwaysOnTop(true, 'screen-saver');
+    win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+    win.showInactive();
   });
 
   ipcMain.handle('overlay:hide', (_event, options?: { restoreMainWindow?: boolean }) => {
@@ -619,19 +874,19 @@ function registerIpcHandlers(): void {
 
   ipcMain.handle('overlay:set-draw-mode', (_event, enabled: boolean) => {
     if (!overlayWindow || overlayWindow.isDestroyed()) return;
-    const primary = screen.getPrimaryDisplay();
+    const display = activeOverlayDisplay ?? screen.getPrimaryDisplay();
     if (enabled) {
-      // Expand transparent overlay to full display & allow drawings/highlights to appear in capture
+      // Expand transparent overlay to full target display & allow drawings/highlights to appear in capture
       overlayWindow.setContentProtection(false);
-      overlayWindow.setBounds(primary.bounds);
+      overlayWindow.setBounds(display.bounds);
       overlayWindow.setAlwaysOnTop(true, 'screen-saver');
       overlayWindow.show();
       overlayWindow.focus();
     } else {
       const overlayW = 680;
       const overlayH = 108;
-      const x = Math.round(primary.workArea.x + (primary.workArea.width - overlayW) / 2);
-      const y = Math.round(primary.workArea.y + primary.workArea.height - overlayH - 22);
+      const x = Math.round(display.workArea.x + (display.workArea.width - overlayW) / 2);
+      const y = Math.round(display.workArea.y + display.workArea.height - overlayH - 22);
       overlayWindow.setContentProtection(true);
       overlayWindow.setBounds({ x, y, width: overlayW, height: overlayH });
       overlayWindow.showInactive();
@@ -639,6 +894,7 @@ function registerIpcHandlers(): void {
   });
 
   ipcMain.on('overlay:update-state', (_event, state: OverlayState) => {
+    lastOverlayState = state;
     if (overlayWindow && !overlayWindow.isDestroyed()) {
       overlayWindow.webContents.send('overlay:state', state);
     }

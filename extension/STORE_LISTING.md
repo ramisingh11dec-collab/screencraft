@@ -11,7 +11,7 @@ Use the exact copy, URLs, and assets below to publish & update **ScreenCraft** o
 ## 1. Upload Package & Visual Assets
 
 - **Extension ZIP (same file for Chrome & Edge):**
-  `release/ScreenCraft-Chrome-Edge-Extension-v0.5.2.zip`
+  `release/ScreenCraft-Chrome-Edge-Extension-v0.5.3.zip`
 - **Screenshots (`1280×800`, upload all 4):**
   - `release/store-assets/screenshot-1-autozoom.png`
   - `release/store-assets/screenshot-4-overlay.png`

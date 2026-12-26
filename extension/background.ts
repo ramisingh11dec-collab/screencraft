@@ -3,10 +3,13 @@ declare const chrome: any;
 
 interface ActiveSession {
   mode: 'offscreen-tab' | 'studio-tab' | null;
+  phase: 'idle' | 'countdown' | 'recording';
   recording: boolean;
   studioTabId?: number;
   targetTabId?: number;
   overlayTabId?: number;
+  overlayPhase?: 'none' | 'countdown' | 'recording';
+  countdownEndWallMs?: number;
   streamId?: string;
   targetTabTitle?: string;
   startedWallMs?: number;
@@ -24,7 +27,9 @@ interface ActiveSession {
 
 const session: ActiveSession = {
   mode: null,
+  phase: 'idle',
   recording: false,
+  overlayPhase: 'none',
   paused: false,
   pausedAccumMs: 0,
   micEnabled: true,
@@ -54,10 +59,13 @@ async function persistSession(): Promise<void> {
       await chrome.storage.session.set({
         [SESSION_STORAGE_KEY]: {
           mode: session.mode,
+          phase: session.phase,
           recording: session.recording,
           studioTabId: session.studioTabId,
           targetTabId: session.targetTabId,
           overlayTabId: session.overlayTabId,
+          overlayPhase: session.overlayPhase,
+          countdownEndWallMs: session.countdownEndWallMs,
           targetTabTitle: session.targetTabTitle,
           startedWallMs: session.startedWallMs,
           paused: session.paused,
@@ -92,14 +100,17 @@ async function restoreSessionIfNeeded(): Promise<void> {
 
 async function clearPersistedSession(): Promise<void> {
   session.mode = null;
+  session.phase = 'idle';
   session.recording = false;
   session.paused = false;
   session.pausedAccumMs = 0;
   session.pauseStartWallMs = undefined;
   session.startedWallMs = undefined;
+  session.countdownEndWallMs = undefined;
   session.streamId = undefined;
   session.targetTabId = undefined;
   session.overlayTabId = undefined;
+  session.overlayPhase = 'none';
   session.studioTabId = undefined;
   setRecordingBadge(false);
   try {
@@ -111,6 +122,94 @@ async function clearPersistedSession(): Promise<void> {
   }
 }
 
+async function focusTabAndWindow(tabId: number): Promise<boolean> {
+  try {
+    const tab = await chrome.tabs.get(tabId);
+    if (!tab) return false;
+    if (typeof tab.windowId === 'number' && chrome.windows?.update) {
+      await chrome.windows.update(tab.windowId, { focused: true }).catch(() => {});
+    }
+    await chrome.tabs.update(tabId, { active: true });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Ensures the user navigates away from the Studio tab onto the recorded webpage tab
+ * whenever a browser tab is being recorded and Chrome hasn't already switched tabs.
+ */
+async function focusCapturedTabIfStuckOnStudio(opts?: {
+  preferredTabId?: number;
+  allowFocusFallback?: boolean;
+  capturedTrackLabel?: string;
+}): Promise<number | undefined> {
+  try {
+    const activeTabs = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+    const activeTab = activeTabs?.[0];
+    if (
+      activeTab &&
+      typeof activeTab.id === 'number' &&
+      activeTab.id !== session.studioTabId &&
+      isScriptableUrl(activeTab.url)
+    ) {
+      return activeTab.id;
+    }
+
+    if (!opts?.allowFocusFallback) {
+      return typeof session.targetTabId === 'number' && session.targetTabId !== session.studioTabId
+        ? session.targetTabId
+        : undefined;
+    }
+
+    // 1. If Chrome provided a track label matching an open webpage tab, prefer that exact picked tab first
+    const allTabs: any[] = await chrome.tabs.query({});
+    const labelNeedle = (opts.capturedTrackLabel || '').toLowerCase();
+    const scriptable = allTabs.filter(
+      (t) => typeof t.id === 'number' && t.id !== session.studioTabId && isScriptableUrl(t.url),
+    );
+    const matchedByLabel = labelNeedle
+      ? scriptable.find(
+          (t) =>
+            (t.title && labelNeedle.includes(String(t.title).toLowerCase())) ||
+            (t.url && labelNeedle.includes(String(t.url).toLowerCase())),
+        )
+      : undefined;
+    if (matchedByLabel && typeof matchedByLabel.id === 'number') {
+      await focusTabAndWindow(matchedByLabel.id);
+      return matchedByLabel.id;
+    }
+
+    // 2. Otherwise prefer the exact tab the user launched ScreenCraft from (or explicitly passed targetTabId)
+    const candidateId = opts.preferredTabId ?? session.targetTabId;
+    if (typeof candidateId === 'number' && candidateId !== session.studioTabId) {
+      try {
+        const candidate = await chrome.tabs.get(candidateId);
+        if (candidate && isScriptableUrl(candidate.url)) {
+          await focusTabAndWindow(candidateId);
+          return candidateId;
+        }
+      } catch {
+        // Tab may have been closed — fall through
+      }
+    }
+
+    // 3. Fallback to the first scriptable webpage tab (preferring the same window)
+    const matched =
+      scriptable.find((t) => activeTab && t.windowId === activeTab.windowId) ??
+      scriptable[0];
+
+    if (matched && typeof matched.id === 'number') {
+      await focusTabAndWindow(matched.id);
+      return matched.id;
+    }
+  } catch {
+    // Non-fatal
+  }
+  return undefined;
+}
+
 async function mountOverlayOnTab(
   tabId: number,
   options?: { countdownSeconds?: number; warning?: string },
@@ -119,6 +218,12 @@ async function mountOverlayOnTab(
   try {
     const tab = await chrome.tabs.get(tabId);
     if (!tab || !isScriptableUrl(tab.url)) return false;
+
+    const wantCountdown = Boolean(options?.countdownSeconds && options.countdownSeconds > 0);
+    // Avoid resetting an already-ticking countdown back to 3 on duplicate re-verify ticks
+    if (wantCountdown && session.overlayTabId === tabId && session.overlayPhase === 'countdown') {
+      return true;
+    }
 
     if (session.overlayTabId && session.overlayTabId !== tabId) {
       sendTabMessageSafe(session.overlayTabId, { type: 'SC_OVERLAY_TEARDOWN' });
@@ -130,15 +235,16 @@ async function mountOverlayOnTab(
     });
 
     session.overlayTabId = tabId;
+    session.overlayPhase = wantCountdown ? 'countdown' : 'recording';
     if (session.mode === 'studio-tab' && tab.title) {
       session.targetTabTitle = tab.title;
     }
     await persistSession();
 
-    if (options?.countdownSeconds && options.countdownSeconds > 0) {
+    if (wantCountdown) {
       sendTabMessageSafe(tabId, {
         type: 'SC_OVERLAY_START_COUNTDOWN',
-        seconds: options.countdownSeconds,
+        seconds: options!.countdownSeconds,
         micEnabled: session.micEnabled,
         pushToTalk: session.pushToTalk,
         webcamEnabled: session.webcamEnabled,
@@ -162,22 +268,20 @@ async function mountOverlayOnTab(
   }
 }
 
-async function mountOverlayOnActiveWebTab(options?: { countdownSeconds?: number }): Promise<void> {
+async function mountOverlayOnActiveWebTab(options?: {
+  countdownSeconds?: number;
+  allowFocusFallback?: boolean;
+  preferredTabId?: number;
+  capturedTrackLabel?: string;
+}): Promise<void> {
   try {
-    const tabs = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
-    const activeTab = tabs?.[0];
-    if (
-      activeTab &&
-      typeof activeTab.id === 'number' &&
-      activeTab.id !== session.studioTabId &&
-      isScriptableUrl(activeTab.url)
-    ) {
-      await mountOverlayOnTab(activeTab.id, options);
-      return;
-    }
-    // Fallback: if Studio tab is still focused, check if original targetTabId is valid
-    if (typeof session.targetTabId === 'number' && session.targetTabId !== session.studioTabId) {
-      await mountOverlayOnTab(session.targetTabId, options);
+    const tabId = await focusCapturedTabIfStuckOnStudio({
+      preferredTabId: options?.preferredTabId,
+      allowFocusFallback: options?.allowFocusFallback,
+      capturedTrackLabel: options?.capturedTrackLabel,
+    });
+    if (typeof tabId === 'number') {
+      await mountOverlayOnTab(tabId, { countdownSeconds: options?.countdownSeconds });
     }
   } catch {
     // Non-fatal
@@ -281,13 +385,16 @@ async function beginOffscreenMediaCapture(): Promise<void> {
   }
 
   setRecordingBadge(true, false);
+  session.phase = 'recording';
   session.recording = true;
   session.startedWallMs = Date.now();
   session.paused = false;
   session.pausedAccumMs = 0;
   session.pauseStartWallMs = undefined;
   session.overlayTabId = session.targetTabId;
+  session.overlayPhase = 'recording';
   await persistSession();
+  await focusTabAndWindow(session.targetTabId);
   sendTabMessageSafe(session.targetTabId, {
     type: 'SC_OVERLAY_RECORDING_STARTED',
     micEnabled: session.micEnabled && !res.warning,
@@ -309,7 +416,7 @@ chrome.runtime.onMessage.addListener((msg: any, sender: any, sendResponse: (res?
       sendResponse({
         recording:
           session.mode === 'offscreen-tab' ||
-          (session.mode === 'studio-tab' && session.recording),
+          (session.mode === 'studio-tab' && (session.recording || session.phase === 'countdown')),
         mode: session.mode,
         targetTabTitle: session.targetTabTitle,
       });
@@ -372,6 +479,7 @@ chrome.runtime.onMessage.addListener((msg: any, sender: any, sendResponse: (res?
     void (async () => {
       try {
         session.mode = 'offscreen-tab';
+        session.phase = msg.countdownEnabled ? 'countdown' : 'recording';
         session.targetTabId = msg.targetTabId;
         session.streamId = msg.streamId;
         session.targetTabTitle = msg.targetTabTitle || 'Tab Recording';
@@ -382,9 +490,17 @@ chrome.runtime.onMessage.addListener((msg: any, sender: any, sendResponse: (res?
         session.countdownEnabled = Boolean(msg.countdownEnabled);
         session.pushToTalk = Boolean(msg.pushToTalk);
         session.webcamEnabled = Boolean(msg.webcamEnabled);
+        session.countdownEndWallMs = session.countdownEnabled ? Date.now() + 3 * 850 : undefined;
         await persistSession();
 
+        if (typeof session.targetTabId === 'number') {
+          await focusTabAndWindow(session.targetTabId);
+        }
+
         if (session.countdownEnabled) {
+          session.overlayTabId = session.targetTabId;
+          session.overlayPhase = 'countdown';
+          await persistSession();
           sendTabMessageSafe(session.targetTabId, {
             type: 'SC_OVERLAY_START_COUNTDOWN',
             seconds: 3,
@@ -399,15 +515,27 @@ chrome.runtime.onMessage.addListener((msg: any, sender: any, sendResponse: (res?
         sendResponse({ ok: true });
       } catch (err) {
         session.mode = null;
+        session.phase = 'idle';
         sendResponse({ ok: false, error: err instanceof Error ? err.message : String(err) });
       }
     })();
     return true;
   }
 
-  // Countdown finished on the recorded tab -> start actual MediaRecorder in offscreen doc
+  // Countdown finished on the recorded tab -> start actual MediaRecorder immediately
+  // (works in BOTH offscreen-tab mode AND studio-tab mode to avoid background-tab throttling!)
   if (msg.type === 'SC_OVERLAY_COUNTDOWN_DONE') {
-    void beginOffscreenMediaCapture();
+    void (async () => {
+      await restoreSessionIfNeeded();
+      if (session.mode === 'studio-tab') {
+        sendTabMessageSafe(session.studioTabId, {
+          type: 'SC_STUDIO_OVERLAY_CMD',
+          command: 'countdown-done',
+        });
+      } else {
+        await beginOffscreenMediaCapture();
+      }
+    })();
     sendResponse({ ok: true });
     return false;
   }
@@ -417,8 +545,10 @@ chrome.runtime.onMessage.addListener((msg: any, sender: any, sendResponse: (res?
     if (session.mode === 'studio-tab') {
       sendTabMessageSafe(session.studioTabId, { type: 'SC_STUDIO_OVERLAY_CMD', command: 'discard' });
       sendTabMessageSafe(session.overlayTabId ?? session.targetTabId, { type: 'SC_OVERLAY_TEARDOWN' });
+      session.phase = 'idle';
       session.recording = false;
       session.overlayTabId = undefined;
+      session.overlayPhase = 'none';
       void persistSession();
     } else {
       void forceStopOffscreenAndCleanup();
@@ -503,13 +633,13 @@ chrome.runtime.onMessage.addListener((msg: any, sender: any, sendResponse: (res?
           setRecordingBadge(false);
           sendTabMessageSafe(overlayTabId, { type: 'SC_OVERLAY_TEARDOWN' });
           sendTabMessageSafe(studioTabId, { type: 'SC_STUDIO_OVERLAY_CMD', command: cmd });
+          session.phase = 'idle';
           session.recording = false;
           session.overlayTabId = undefined;
+          session.overlayPhase = 'none';
           await persistSession();
           if (typeof studioTabId === 'number') {
-            chrome.tabs.update(studioTabId, { active: true }, () => {
-              void chrome.runtime.lastError;
-            });
+            await focusTabAndWindow(studioTabId);
           }
         }
       }
@@ -571,12 +701,40 @@ chrome.runtime.onMessage.addListener((msg: any, sender: any, sendResponse: (res?
 
   if (msg.type === 'SC_STUDIO_COUNTDOWN') {
     void (async () => {
+      const secs = Math.max(1, Number(msg.seconds) || 3);
       session.mode = 'studio-tab';
+      session.phase = 'countdown';
+      session.recording = false;
       session.studioTabId = sender?.tab?.id ?? session.studioTabId;
+      if (typeof msg.tabId === 'number') session.targetTabId = msg.tabId;
       session.micEnabled = msg.micEnabled ?? session.micEnabled;
       session.webcamEnabled = Boolean(msg.webcamEnabled);
+      session.countdownEndWallMs = Date.now() + secs * 850;
+      session.overlayPhase = 'none';
       await persistSession();
-      await mountOverlayOnActiveWebTab({ countdownSeconds: Number(msg.seconds) || 3 });
+
+      const allowFocus = Boolean(msg.focusTargetTab) && msg.capturedSurface !== 'window' && msg.capturedSurface !== 'monitor';
+      await mountOverlayOnActiveWebTab({
+        countdownSeconds: secs,
+        allowFocusFallback: allowFocus,
+        preferredTabId: typeof msg.tabId === 'number' ? msg.tabId : session.targetTabId,
+        capturedTrackLabel: msg.capturedTrackLabel,
+      });
+      // Re-verify shortly after in case Chrome's CaptureController switches tabs asynchronously
+      setTimeout(() => {
+        if (session.mode === 'studio-tab' && session.phase === 'countdown') {
+          const rem = Math.max(
+            1,
+            Math.ceil(((session.countdownEndWallMs ?? Date.now()) - Date.now()) / 850),
+          );
+          void mountOverlayOnActiveWebTab({
+            countdownSeconds: rem,
+            allowFocusFallback: allowFocus,
+            preferredTabId: typeof msg.tabId === 'number' ? msg.tabId : session.targetTabId,
+            capturedTrackLabel: msg.capturedTrackLabel,
+          });
+        }
+      }, 220);
       sendResponse({ ok: true });
     })();
     return true;
@@ -587,10 +745,12 @@ chrome.runtime.onMessage.addListener((msg: any, sender: any, sendResponse: (res?
       const studioTabId = sender?.tab?.id ?? session.studioTabId;
       const targetTabId = typeof msg.tabId === 'number' ? msg.tabId : session.targetTabId;
       session.mode = 'studio-tab';
+      session.phase = 'recording';
       session.recording = true;
       session.studioTabId = studioTabId;
       session.targetTabId = targetTabId;
       session.startedWallMs = Date.now();
+      session.countdownEndWallMs = undefined;
       session.paused = false;
       session.pausedAccumMs = 0;
       session.pauseStartWallMs = undefined;
@@ -599,21 +759,30 @@ chrome.runtime.onMessage.addListener((msg: any, sender: any, sendResponse: (res?
       setRecordingBadge(true);
       await persistSession();
 
-      if (msg.focusTargetTab && typeof targetTabId === 'number') {
-        chrome.tabs.update(targetTabId, { active: true }, () => {
-          void chrome.runtime.lastError;
-        });
-      }
+      const allowFocus =
+        Boolean(msg.focusTargetTab) &&
+        msg.capturedSurface !== 'window' &&
+        msg.capturedSurface !== 'monitor';
 
-      // Immediately mount floating tools & Stop controller on whichever webpage tab is active
-      // (including the exact tab Chrome just switched the user to after getDisplayMedia picker!)
-      await mountOverlayOnActiveWebTab();
-      // Re-verify shortly after in case Chrome's native picker finishes tab activation asynchronously
-      setTimeout(() => {
-        if (session.mode === 'studio-tab' && session.recording) {
-          void mountOverlayOnActiveWebTab();
-        }
-      }, 400);
+      // Immediately navigate to the captured tab (if Chrome is still on Studio tab)
+      // and mount the floating bottom bar on whichever webpage tab is active!
+      await mountOverlayOnActiveWebTab({
+        allowFocusFallback: allowFocus,
+        preferredTabId: targetTabId,
+        capturedTrackLabel: msg.capturedTrackLabel,
+      });
+      // Re-verify twice shortly after in case Chrome's picker finishes tab activation asynchronously
+      for (const delay of [260, 720]) {
+        setTimeout(() => {
+          if (session.mode === 'studio-tab' && session.recording) {
+            void mountOverlayOnActiveWebTab({
+              allowFocusFallback: false,
+              preferredTabId: targetTabId,
+              capturedTrackLabel: msg.capturedTrackLabel,
+            });
+          }
+        }, delay);
+      }
       sendResponse({ ok: true });
     })();
     return true;
@@ -623,8 +792,10 @@ chrome.runtime.onMessage.addListener((msg: any, sender: any, sendResponse: (res?
     void (async () => {
       const targetTabId = typeof msg.tabId === 'number' ? msg.tabId : session.targetTabId;
       const overlayTabId = session.overlayTabId;
+      session.phase = 'idle';
       session.recording = false;
       session.overlayTabId = undefined;
+      session.overlayPhase = 'none';
       setRecordingBadge(false);
       sendTabMessageSafe(targetTabId, { type: 'SC_TELEMETRY_END' });
       if (overlayTabId && overlayTabId !== targetTabId) {
@@ -632,9 +803,7 @@ chrome.runtime.onMessage.addListener((msg: any, sender: any, sendResponse: (res?
       }
       await persistSession();
       if (msg.focusStudioTab && typeof session.studioTabId === 'number') {
-        chrome.tabs.update(session.studioTabId, { active: true }, () => {
-          void chrome.runtime.lastError;
-        });
+        await focusTabAndWindow(session.studioTabId);
       }
       sendResponse({ ok: true });
     })();
@@ -748,16 +917,53 @@ chrome.tabs.onRemoved.addListener((tabId: number) => {
   })();
 });
 
-// When user picks a tab in getDisplayMedia OR switches tabs during Screen/Window recording,
-// seamlessly move the floating tools & Stop controller onto whichever webpage tab is now active!
+// When user picks a tab in getDisplayMedia OR switches tabs during Countdown or Recording,
+// seamlessly move the countdown / floating bottom bar onto whichever webpage tab is now active!
 chrome.tabs.onActivated.addListener((activeInfo: { tabId: number }) => {
   void (async () => {
     await restoreSessionIfNeeded();
-    if (session.mode !== 'studio-tab' || !session.recording) return;
+    if (session.mode !== 'studio-tab') return;
+    if (session.phase !== 'countdown' && !session.recording) return;
     if (activeInfo.tabId === session.studioTabId) return;
-    await mountOverlayOnTab(activeInfo.tabId);
+    if (session.phase === 'countdown' && !session.recording) {
+      const rem = Math.max(
+        1,
+        Math.ceil(((session.countdownEndWallMs ?? Date.now()) - Date.now()) / 850),
+      );
+      await mountOverlayOnTab(activeInfo.tabId, { countdownSeconds: rem });
+    } else {
+      await mountOverlayOnTab(activeInfo.tabId);
+    }
   })();
 });
+
+// Also catch window focus changes (e.g., user picked a tab in another Chrome window via getDisplayMedia!)
+if (chrome.windows?.onFocusChanged) {
+  chrome.windows.onFocusChanged.addListener((windowId: number) => {
+    if (windowId === chrome.windows.WINDOW_ID_NONE) return;
+    void (async () => {
+      await restoreSessionIfNeeded();
+      if (session.mode !== 'studio-tab') return;
+      if (session.phase !== 'countdown' && !session.recording) return;
+      try {
+        const tabs = await chrome.tabs.query({ active: true, windowId });
+        const activeTab = tabs?.[0];
+        if (!activeTab || typeof activeTab.id !== 'number' || activeTab.id === session.studioTabId) return;
+        if (session.phase === 'countdown' && !session.recording) {
+          const rem = Math.max(
+            1,
+            Math.ceil(((session.countdownEndWallMs ?? Date.now()) - Date.now()) / 850),
+          );
+          await mountOverlayOnTab(activeTab.id, { countdownSeconds: rem });
+        } else {
+          await mountOverlayOnTab(activeTab.id);
+        }
+      } catch {
+        // Non-fatal
+      }
+    })();
+  });
+}
 
 // If the recorded or active tab navigates to a new page during recording, re-attach the floating dock
 // with synced elapsed time & pause state so controls NEVER disappear!
@@ -772,11 +978,19 @@ chrome.tabs.onUpdated.addListener((tabId: number, changeInfo: any, tab: any) => 
       await mountOverlayOnTab(tabId);
     } else if (
       session.mode === 'studio-tab' &&
-      session.recording &&
+      (session.recording || session.phase === 'countdown') &&
       tabId !== session.studioTabId &&
       (tabId === session.overlayTabId || tab?.active)
     ) {
-      await mountOverlayOnTab(tabId);
+      if (session.phase === 'countdown' && !session.recording) {
+        const rem = Math.max(
+          1,
+          Math.ceil(((session.countdownEndWallMs ?? Date.now()) - Date.now()) / 850),
+        );
+        await mountOverlayOnTab(tabId, { countdownSeconds: rem });
+      } else {
+        await mountOverlayOnTab(tabId);
+      }
     }
   })();
 });
