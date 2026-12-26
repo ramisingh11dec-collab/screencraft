@@ -19,7 +19,7 @@
 
 [![ScreenCraft Auto-Zoom, Script Cut Editor, Focus Lens & VoiceFlow Studio](./docs/demo.gif)](https://toolcraft-labs.github.io/screencraft/)
 
-**[Install on Chrome Web Store](https://chromewebstore.google.com/detail/screencraft-%E2%80%94-auto-zoom-s/oaiailmbikpgncjjciikhebnmobbogbc)** · **[Install on Edge Add-ons](https://microsoftedge.microsoft.com/addons/detail/screencraft-%E2%80%94-free-autoz/ciincajpoacbahhonjgmejdjdodalkmb)** · **[Launch Browser Studio](https://toolcraft-labs.github.io/screencraft/)** · **[Desktop Releases (macOS · Windows · Linux)](https://github.com/toolcraft-labs/screencraft/releases/latest)** · **[1080p60 Demo MP4](https://github.com/toolcraft-labs/screencraft/releases/download/v0.5.1/ScreenCraft-Launch-Demo-1080p60.mp4)** · **[Changelog](./CHANGELOG.md)**
+**[Install on Chrome Web Store](https://chromewebstore.google.com/detail/screencraft-%E2%80%94-auto-zoom-s/oaiailmbikpgncjjciikhebnmobbogbc)** · **[Install on Edge Add-ons](https://microsoftedge.microsoft.com/addons/detail/screencraft-%E2%80%94-free-autoz/ciincajpoacbahhonjgmejdjdodalkmb)** · **[Launch Browser Studio](https://toolcraft-labs.github.io/screencraft/)** · **[Desktop Releases (macOS · Windows · Linux)](https://github.com/toolcraft-labs/screencraft/releases/latest)** · **[1080p60 Demo MP4](https://github.com/toolcraft-labs/screencraft/releases/download/v0.5.2/ScreenCraft-Launch-Demo-1080p60.mp4)** · **[Changelog](./CHANGELOG.md)**
 
 </div>
 
@@ -45,7 +45,7 @@ Unlike OS-locked tools that restrict you to one machine, the exact same ScreenCr
 
 ---
 
-## Studio Capabilities (`v0.5.1`)
+## Studio Capabilities (`v0.5.2`)
 
 ### 1. VoiceFlow Dictation, Custom Vocabulary Glossary & Live Narration Captions
 - **Speak prompts, scripts & notes anywhere (`⌘⇧D` Desktop / 1-click Extension pill):** Open VoiceFlow to dictate long AI prompts, PR descriptions, emails, or speaker notes using a reactive 9-bar audio pill with multi-language support — text is cleaned and copied/inserted right into your active input field (ChatGPT, Claude, GitHub, Gmail, Slack, VS Code) while keeping the mic closed whenever idle.

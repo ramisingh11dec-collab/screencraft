@@ -1,6 +1,6 @@
 {
   "name": "screencraft",
-  "version": "0.5.1",
+  "version": "0.5.2",
   "description": "Free Hybrid Electron + WebCodecs auto-zoom screen recorder, doc-style transcript editor & multi-clip studio",
   "author": "ScreenCraft Contributors",
   "license": "MIT",

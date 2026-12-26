@@ -1500,14 +1500,14 @@ export const RecorderView: React.FC<RecorderViewProps> = ({ onOpenProject }) => 
             />
             <button
               onClick={() => fileInputRef.current?.click()}
-              className="flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-white/10 bg-white/5 px-3 py-1.5 text-xs font-medium text-zinc-200 transition active:scale-95 hover:bg-white/10 hover:text-white"
+              className="flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-white/10 bg-white/5 px-3.5 text-xs font-medium leading-none text-zinc-200 transition active:scale-95 hover:bg-white/10 hover:text-white"
             >
               <Upload className="h-3.5 w-3.5" />
               Import
             </button>
             <button
               onClick={() => onOpenProject(createSyntheticDemoProject())}
-              className="flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-[#ff7b54]/40 bg-[#ff5e3a]/15 px-3.5 py-1.5 text-xs font-semibold text-[#ffaa85] transition active:scale-95 hover:bg-[#ff5e3a]/25 hover:text-white"
+              className="flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-[#ff7b54]/40 bg-[#ff5e3a]/15 px-3.5 text-xs font-semibold leading-none text-[#ffaa85] transition active:scale-95 hover:bg-[#ff5e3a]/25 hover:text-white"
             >
               <Sparkles className="h-3.5 w-3.5" />
               Interactive Demo
@@ -1731,76 +1731,68 @@ export const RecorderView: React.FC<RecorderViewProps> = ({ onOpenProject }) => 
             </div>
           )}
 
-          {/* Step A Header + Tactile 3-Mode Capture Switcher */}
-          <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5">
-              <span className="flex h-5 w-5 items-center justify-center rounded-full bg-white/10 font-mono text-[11px] font-bold text-[#ff8c1a]">
-                A
-              </span>
-              <h2 className="text-sm font-semibold text-white">Capture Target</h2>
-
-              {/* Tactile 3-Mode Switcher: Display | Window | Custom Area */}
-              <div className="ml-2 flex items-center gap-1 rounded-full border border-white/10 bg-black/50 p-1">
-                <button
-                  onClick={() => setCaptureMode('screen')}
-                  className={`flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold transition active:scale-95 ${
-                    captureMode === 'screen'
-                      ? 'bg-white text-zinc-950 shadow'
-                      : 'text-zinc-400 hover:text-white'
-                  }`}
-                >
-                  <Monitor className="h-3.5 w-3.5" />
-                  Display
-                </button>
-                <button
-                  onClick={() => setCaptureMode('window')}
-                  className={`flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold transition active:scale-95 ${
-                    captureMode === 'window'
-                      ? 'bg-white text-zinc-950 shadow'
-                      : 'text-zinc-400 hover:text-white'
-                  }`}
-                >
-                  <AppWindow className="h-3.5 w-3.5" />
-                  Window
-                </button>
-                <button
-                  onClick={() => {
-                    setCaptureMode('region');
-                    if (!customRegion) {
-                      void handleSelectCustomRegion();
-                    }
-                  }}
-                  className={`flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold transition active:scale-95 ${
-                    captureMode === 'region'
-                      ? 'bg-gradient-to-r from-[#ff5e3a] to-[#ff8c1a] text-white shadow-[0_4px_14px_rgba(255,94,58,0.4)]'
-                      : 'text-zinc-300 hover:bg-white/6 hover:text-white'
-                  }`}
-                >
-                  <Crop className="h-3.5 w-3.5" />
-                  Custom Area
-                </button>
-                <button
-                  onClick={() => setCaptureMode('camera')}
-                  className={`flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold transition active:scale-95 ${
-                    captureMode === 'camera'
-                      ? 'bg-white text-zinc-950 shadow'
-                      : 'text-zinc-300 hover:bg-white/6 hover:text-white'
-                  }`}
-                >
-                  <Camera className="h-3.5 w-3.5" />
-                  Camera
-                </button>
-              </div>
+          {/* Single-row unified Capture Mode Switcher + Studio Quick Tools (uniform 32px height!) */}
+          <div className="mb-3.5 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex h-8 items-center gap-0.5 rounded-full border border-white/10 bg-black/50 p-0.5">
+              <button
+                onClick={() => setCaptureMode('screen')}
+                className={`flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3 text-xs font-medium leading-none transition active:scale-95 ${
+                  captureMode === 'screen'
+                    ? 'bg-white font-semibold text-zinc-950 shadow'
+                    : 'text-zinc-400 hover:text-white'
+                }`}
+              >
+                <Monitor className="h-3.5 w-3.5" />
+                Display
+              </button>
+              <button
+                onClick={() => setCaptureMode('window')}
+                className={`flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3 text-xs font-medium leading-none transition active:scale-95 ${
+                  captureMode === 'window'
+                    ? 'bg-white font-semibold text-zinc-950 shadow'
+                    : 'text-zinc-400 hover:text-white'
+                }`}
+              >
+                <AppWindow className="h-3.5 w-3.5" />
+                Window
+              </button>
+              <button
+                onClick={() => {
+                  setCaptureMode('region');
+                  if (!customRegion) {
+                    void handleSelectCustomRegion();
+                  }
+                }}
+                className={`flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3 text-xs font-medium leading-none transition active:scale-95 ${
+                  captureMode === 'region'
+                    ? 'bg-gradient-to-r from-[#ff5e3a] to-[#ff8c1a] font-semibold text-white shadow-[0_3px_12px_rgba(255,94,58,0.4)]'
+                    : 'text-zinc-300 hover:bg-white/6 hover:text-white'
+                }`}
+              >
+                <Crop className="h-3.5 w-3.5" />
+                Custom Area
+              </button>
+              <button
+                onClick={() => setCaptureMode('camera')}
+                className={`flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3 text-xs font-medium leading-none transition active:scale-95 ${
+                  captureMode === 'camera'
+                    ? 'bg-white font-semibold text-zinc-950 shadow'
+                    : 'text-zinc-300 hover:bg-white/6 hover:text-white'
+                }`}
+              >
+                <Camera className="h-3.5 w-3.5" />
+                Camera
+              </button>
             </div>
 
-            <div className="flex flex-wrap items-center gap-1.5">
-              {/* Studio Quick Tools (clean Apple HIG utility pills — keeps window titlebar serene!) */}
-              <div className="flex items-center gap-1 rounded-full border border-white/8 bg-white/[0.03] p-1">
+            <div className="flex items-center gap-1.5">
+              {/* Studio Quick Tools (exact 32px uniform height matching left switcher!) */}
+              <div className="flex h-8 items-center gap-0.5 rounded-full border border-white/10 bg-white/[0.03] p-0.5">
                 <button
                   data-testid="recorder-voiceflow-btn"
                   onClick={() => setVoiceFlowOpen(true)}
                   title="VoiceFlow Dictation & Custom Vocabulary Glossary (⌘⇧D)"
-                  className="flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium text-[#ffbb99] transition active:scale-95 hover:bg-[#ff5e3a]/18 hover:text-white"
+                  className="flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 text-xs font-medium leading-none text-[#ffbb99] transition active:scale-95 hover:bg-[#ff5e3a]/18 hover:text-white"
                 >
                   <Mic className="h-3.5 w-3.5 text-[#ff7b54]" />
                   VoiceFlow
@@ -1821,7 +1813,7 @@ export const RecorderView: React.FC<RecorderViewProps> = ({ onOpenProject }) => 
                     setScreenshotOpen(true);
                   }}
                   title="Capture or Paste Screenshot with Studio Markup (⌘⇧6)"
-                  className="flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium text-zinc-300 transition active:scale-95 hover:bg-white/10 hover:text-white"
+                  className="flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 text-xs font-medium leading-none text-zinc-300 transition active:scale-95 hover:bg-white/10 hover:text-white"
                 >
                   <Camera className="h-3.5 w-3.5 text-sky-400" />
                   Screenshot
@@ -1830,7 +1822,7 @@ export const RecorderView: React.FC<RecorderViewProps> = ({ onOpenProject }) => 
                   data-testid="recorder-teleprompter-btn"
                   onClick={() => setTeleprompterOpen((v) => !v)}
                   title="Toggle Speaker Notes Teleprompter"
-                  className={`flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium transition active:scale-95 ${
+                  className={`flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 text-xs font-medium leading-none transition active:scale-95 ${
                     teleprompterOpen
                       ? 'bg-[#14f195]/18 text-[#14f195]'
                       : 'text-zinc-300 hover:bg-white/10 hover:text-white'
@@ -1843,7 +1835,7 @@ export const RecorderView: React.FC<RecorderViewProps> = ({ onOpenProject }) => 
                   <button
                     onClick={() => void togglePreviewOverlay()}
                     title="Preview always-on-top floating recording overlay HUD"
-                    className={`flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium transition active:scale-95 ${
+                    className={`flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-2.5 text-xs font-medium leading-none transition active:scale-95 ${
                       previewOverlayOpen
                         ? 'bg-[#14f195]/18 text-[#14f195]'
                         : 'text-zinc-400 hover:bg-white/10 hover:text-white'
@@ -1858,7 +1850,7 @@ export const RecorderView: React.FC<RecorderViewProps> = ({ onOpenProject }) => 
               {captureMode === 'region' && (
                 <button
                   onClick={() => void handleSelectCustomRegion()}
-                  className="flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-[#ff7b54]/45 bg-[#ff5e3a]/15 px-3 py-1.5 text-xs font-semibold text-[#ffaa85] transition active:scale-95 hover:bg-[#ff5e3a]/25 hover:text-white"
+                  className="flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-[#ff7b54]/45 bg-[#ff5e3a]/15 px-3 text-xs font-semibold leading-none text-[#ffaa85] transition active:scale-95 hover:bg-[#ff5e3a]/25 hover:text-white"
                 >
                   <Crop className="h-3.5 w-3.5" />
                   {customRegion ? 'Redraw Area' : 'Select Area'}
@@ -1868,7 +1860,7 @@ export const RecorderView: React.FC<RecorderViewProps> = ({ onOpenProject }) => 
                 <button
                   onClick={() => void refreshPermissionsAndSources()}
                   title="Refresh screens & windows"
-                  className="flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-white/8 bg-white/5 px-2.5 py-1.5 text-xs text-zinc-300 transition active:scale-95 hover:bg-white/10 hover:text-white"
+                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-white/10 bg-white/5 text-zinc-300 transition active:scale-95 hover:bg-white/10 hover:text-white"
                 >
                   <RefreshCw className={`h-3.5 w-3.5 ${loadingSources ? 'animate-spin' : ''}`} />
                 </button>
@@ -2180,9 +2172,9 @@ export const RecorderView: React.FC<RecorderViewProps> = ({ onOpenProject }) => 
             <div className="flex flex-wrap items-center justify-between gap-2.5">
               {/* Input Device Pills with live tactile meters & clean device pickers */}
               <div className="flex flex-wrap items-center gap-2">
-                {/* Mic pill + live equalizer + optional device selector */}
+                {/* Mic pill + live equalizer + optional device selector (uniform 36px height) */}
                 <div
-                  className={`flex items-center rounded-2xl border transition ${
+                  className={`flex h-9 items-center rounded-xl border transition ${
                     micEnabled
                       ? 'border-[#14f195]/40 bg-[#14f195]/10 text-white'
                       : 'border-white/8 bg-black/40 text-zinc-400 hover:border-white/15 hover:text-zinc-200'
@@ -2193,16 +2185,16 @@ export const RecorderView: React.FC<RecorderViewProps> = ({ onOpenProject }) => 
                       micTouchedByUserRef.current = true;
                       setMicEnabled((v) => !v);
                     }}
-                    className="flex items-center gap-2.5 px-3.5 py-2.5 text-xs font-medium transition active:scale-95"
+                    className="flex h-full items-center gap-2 px-3 text-xs font-medium leading-none transition active:scale-95"
                   >
                     {micEnabled ? (
-                      <Mic className="h-4 w-4 text-[#14f195]" />
+                      <Mic className="h-3.5 w-3.5 text-[#14f195]" />
                     ) : (
-                      <MicOff className="h-4 w-4" />
+                      <MicOff className="h-3.5 w-3.5" />
                     )}
-                    <span>{micEnabled ? 'Mic Live' : 'Mic Off'}</span>
+                    <span className="whitespace-nowrap">{micEnabled ? 'Mic Live' : 'Mic Off'}</span>
                     {micEnabled && (
-                      <span className="flex h-3.5 items-end gap-[2px]">
+                      <span className="flex h-3 items-end gap-[2px]">
                         {[0.45, 0.9, 1, 0.65].map((m, i) => (
                           <span
                             key={i}
@@ -2218,7 +2210,7 @@ export const RecorderView: React.FC<RecorderViewProps> = ({ onOpenProject }) => 
                       aria-label="Microphone device"
                       value={selectedMicId}
                       onChange={(e) => setSelectedMicId(e.target.value)}
-                      className="max-w-[140px] truncate border-l border-white/10 bg-transparent py-2 pl-2 pr-2.5 text-[11px] font-medium text-zinc-200 outline-none hover:text-white"
+                      className="h-full max-w-[130px] truncate border-l border-white/10 bg-transparent pl-2 pr-2 text-[11px] font-medium text-zinc-200 outline-none hover:text-white"
                     >
                       <option value="" className="bg-[#141720] text-white">
                         Default Mic
@@ -2235,23 +2227,23 @@ export const RecorderView: React.FC<RecorderViewProps> = ({ onOpenProject }) => 
                 {/* System Audio pill */}
                 <button
                   onClick={() => setSystemAudioEnabled((v) => !v)}
-                  className={`flex items-center gap-2 rounded-2xl border px-3.5 py-2.5 text-xs font-medium transition active:scale-95 ${
+                  className={`flex h-9 items-center gap-1.5 whitespace-nowrap rounded-xl border px-3 text-xs font-medium leading-none transition active:scale-95 ${
                     systemAudioEnabled
                       ? 'border-[#14f195]/40 bg-[#14f195]/10 text-white'
                       : 'border-white/8 bg-black/40 text-zinc-400 hover:border-white/15 hover:text-zinc-200'
                   }`}
                 >
                   {systemAudioEnabled ? (
-                    <Volume2 className="h-4 w-4 text-[#14f195]" />
+                    <Volume2 className="h-3.5 w-3.5 text-[#14f195]" />
                   ) : (
-                    <VolumeX className="h-4 w-4" />
+                    <VolumeX className="h-3.5 w-3.5" />
                   )}
                   <span>{systemAudioEnabled ? 'System Audio' : 'System Audio Off'}</span>
                 </button>
 
                 {/* Webcam pill + live mini circular preview + optional device selector */}
                 <div
-                  className={`flex items-center rounded-2xl border transition ${
+                  className={`flex h-9 items-center rounded-xl border transition ${
                     webcamEnabled
                       ? 'border-[#ff7b54]/45 bg-[#ff5e3a]/12 text-white'
                       : 'border-white/8 bg-black/40 text-zinc-400 hover:border-white/15 hover:text-zinc-200'
@@ -2259,10 +2251,10 @@ export const RecorderView: React.FC<RecorderViewProps> = ({ onOpenProject }) => 
                 >
                   <button
                     onClick={() => setWebcamEnabled((v) => !v)}
-                    className="flex items-center gap-2.5 px-3.5 py-2.5 text-xs font-medium transition active:scale-95"
+                    className="flex h-full items-center gap-2 px-3 text-xs font-medium leading-none transition active:scale-95"
                   >
                     {webcamEnabled ? (
-                      <div className="h-5 w-5 overflow-hidden rounded-full ring-1 ring-[#ff7b54]">
+                      <div className="h-4.5 w-4.5 overflow-hidden rounded-full ring-1 ring-[#ff7b54]">
                         <video
                           ref={webcamPreviewVideoRef}
                           autoPlay
@@ -2272,16 +2264,16 @@ export const RecorderView: React.FC<RecorderViewProps> = ({ onOpenProject }) => 
                         />
                       </div>
                     ) : (
-                      <CameraOff className="h-4 w-4" />
+                      <CameraOff className="h-3.5 w-3.5" />
                     )}
-                    <span>{webcamEnabled ? 'Webcam Bubble On' : 'Webcam Off'}</span>
+                    <span className="whitespace-nowrap">{webcamEnabled ? 'Webcam On' : 'Webcam Off'}</span>
                   </button>
                   {webcamEnabled && camDevices.length > 1 && (
                     <select
                       aria-label="Camera device"
                       value={selectedCamId}
                       onChange={(e) => setSelectedCamId(e.target.value)}
-                      className="max-w-[140px] truncate border-l border-white/10 bg-transparent py-2 pl-2 pr-2.5 text-[11px] font-medium text-zinc-200 outline-none hover:text-white"
+                      className="h-full max-w-[130px] truncate border-l border-white/10 bg-transparent pl-2 pr-2 text-[11px] font-medium text-zinc-200 outline-none hover:text-white"
                     >
                       <option value="" className="bg-[#141720] text-white">
                         Default Camera
@@ -2298,17 +2290,17 @@ export const RecorderView: React.FC<RecorderViewProps> = ({ onOpenProject }) => 
                 {/* Countdown pill */}
                 <button
                   onClick={() => setCountdownEnabled((v) => !v)}
-                  className={`flex items-center gap-2 rounded-2xl border px-3.5 py-2.5 text-xs font-medium transition active:scale-95 ${
+                  className={`flex h-9 items-center gap-1.5 whitespace-nowrap rounded-xl border px-3 text-xs font-medium leading-none transition active:scale-95 ${
                     countdownEnabled
                       ? 'border-white/20 bg-white/10 text-white'
                       : 'border-white/8 bg-black/40 text-zinc-400 hover:border-white/15 hover:text-zinc-200'
                   }`}
                 >
-                  <Clock className="h-4 w-4 text-[#ff9900]" />
+                  <Clock className="h-3.5 w-3.5 text-[#ff9900]" />
                   <span>{countdownEnabled ? '3s Countdown' : 'Instant Start'}</span>
                 </button>
 
-                {/* Live Narration-to-Script pill (populates Script Cut Editor live while recording or via Whisper on stop!) */}
+                {/* Live Narration-to-Script pill */}
                 <button
                   data-testid="live-script-toggle"
                   onClick={() => {
@@ -2321,18 +2313,18 @@ export const RecorderView: React.FC<RecorderViewProps> = ({ onOpenProject }) => 
                     });
                   }}
                   title="Transcribe your voice live during recording (or automatically via local Whisper on stop) so Script Cut Editor & Captions are ready instantly"
-                  className={`flex items-center gap-2 rounded-2xl border px-3.5 py-2.5 text-xs font-medium transition active:scale-95 ${
+                  className={`flex h-9 items-center gap-1.5 whitespace-nowrap rounded-xl border px-3 text-xs font-medium leading-none transition active:scale-95 ${
                     liveScriptEnabled
                       ? 'border-[#14f195]/45 bg-[#14f195]/14 text-white'
                       : 'border-white/8 bg-black/40 text-zinc-400 hover:border-white/15 hover:text-zinc-200'
                   }`}
                 >
-                  <Sparkles className={`h-4 w-4 ${liveScriptEnabled ? 'text-[#14f195]' : ''}`} />
+                  <Sparkles className={`h-3.5 w-3.5 ${liveScriptEnabled ? 'text-[#14f195]' : ''}`} />
                   <span>{liveScriptEnabled ? 'Live Captions On' : 'Live Captions Off'}</span>
                 </button>
               </div>
 
-              {/* Primary Tactile Record Action */}
+              {/* Primary Tactile Record Action (aligned uniform 36px height!) */}
               <button
                 onClick={() => {
                   if (captureMode === 'region' && !customRegion) {
@@ -2350,7 +2342,7 @@ export const RecorderView: React.FC<RecorderViewProps> = ({ onOpenProject }) => 
                     !selectedSourceId &&
                     !nativePickerAvailable)
                 }
-                className="flex items-center gap-2.5 rounded-full bg-gradient-to-r from-[#ff5e3a] to-[#ff8c1a] px-6 py-3 text-sm font-bold text-white shadow-[0_10px_30px_rgba(255,94,58,0.42)] transition active:scale-95 hover:brightness-110 disabled:opacity-50"
+                className="flex h-9 shrink-0 items-center gap-2 whitespace-nowrap rounded-full bg-gradient-to-r from-[#ff5e3a] to-[#ff8c1a] px-5 text-xs font-bold leading-none text-white shadow-[0_8px_24px_rgba(255,94,58,0.42)] transition active:scale-95 hover:brightness-110 disabled:opacity-50"
               >
                 {captureMode === 'region' && !customRegion ? (
                   <Crop className="h-4 w-4" />

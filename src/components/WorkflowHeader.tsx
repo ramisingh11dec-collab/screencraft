@@ -37,27 +37,27 @@ export const WorkflowHeader: React.FC<WorkflowHeaderProps> = ({
 
   return (
     <header
-      className={`app-drag flex h-13 shrink-0 items-center justify-between gap-4 border-b border-white/8 bg-[#0e1016]/95 backdrop-blur-xl ${
+      className={`app-drag flex h-12 shrink-0 items-center justify-between gap-4 border-b border-white/8 bg-[#0e1016]/95 backdrop-blur-xl ${
         isMacElectron ? 'pr-4 pl-20' : 'px-4'
       }`}
     >
       {/* Brand + left slot */}
-      <div className="app-no-drag flex shrink-0 items-center gap-3">
+      <div className="app-no-drag flex h-8 shrink-0 items-center gap-2.5">
         <div className="flex shrink-0 items-center gap-2">
-          <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-[#ff5e3a] to-[#ff9900] shadow-[0_0_20px_rgba(255,94,58,0.35)]">
+          <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-[#ff5e3a] to-[#ff9900] shadow-[0_0_18px_rgba(255,94,58,0.35)]">
             <CircleDot className="h-4 w-4 text-white" />
           </div>
-          <span className="whitespace-nowrap text-sm font-bold tracking-tight text-white">
+          <span className="whitespace-nowrap text-sm font-bold leading-none tracking-tight text-white">
             ScreenCraft
           </span>
         </div>
         {leftExtra}
       </div>
 
-      {/* Interactive 3-step guided workflow stepper */}
+      {/* Interactive 3-step guided workflow stepper (exact 32px uniform height) */}
       <nav
         aria-label="Studio workflow"
-        className="app-no-drag hidden shrink-0 items-center gap-1 rounded-full border border-white/8 bg-black/45 p-1 md:flex"
+        className="app-no-drag hidden h-8 shrink-0 items-center gap-0.5 rounded-full border border-white/10 bg-black/45 p-0.5 md:flex"
       >
         {STEPS.map((step, idx) => {
           const isActive = step.id === activeStep;
@@ -71,9 +71,9 @@ export const WorkflowHeader: React.FC<WorkflowHeaderProps> = ({
                 type="button"
                 disabled={!isClickable}
                 onClick={() => isClickable && onSelectStep?.(step.id)}
-                className={`flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3 py-1 text-xs font-medium transition active:scale-95 ${
+                className={`flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3 text-xs font-medium leading-none transition active:scale-95 ${
                   isActive
-                    ? 'bg-gradient-to-r from-[#ff5e3a] to-[#ff8c1a] text-white shadow-[0_4px_14px_rgba(255,94,58,0.35)]'
+                    ? 'bg-gradient-to-r from-[#ff5e3a] to-[#ff8c1a] text-white shadow-[0_3px_12px_rgba(255,94,58,0.35)]'
                     : isCompleted
                       ? 'text-[#14f195] hover:bg-white/6'
                       : isClickable
@@ -82,7 +82,7 @@ export const WorkflowHeader: React.FC<WorkflowHeaderProps> = ({
                 }`}
               >
                 <span
-                  className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-[10px] font-bold ${
+                  className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-[10px] font-bold leading-none ${
                     isActive
                       ? 'bg-white/20 text-white'
                       : isCompleted
@@ -102,8 +102,8 @@ export const WorkflowHeader: React.FC<WorkflowHeaderProps> = ({
         })}
       </nav>
 
-      {/* Right actions */}
-      <div className="app-no-drag flex shrink-0 items-center gap-2">{rightExtra}</div>
+      {/* Right actions (exact 32px uniform row height) */}
+      <div className="app-no-drag flex h-8 shrink-0 items-center gap-2">{rightExtra}</div>
     </header>
   );
 };

@@ -1456,19 +1456,19 @@ export const EditorView: React.FC = () => {
             value={projectName}
             onChange={(e) => setProjectName(e.target.value)}
             aria-label="Project title"
-            className="w-36 rounded-lg border border-transparent bg-white/5 px-2.5 py-1 text-xs font-semibold text-zinc-100 outline-none transition focus:border-[#ff5e3a]/60 focus:bg-black/60 lg:w-44"
+            className="h-8 w-36 rounded-lg border border-transparent bg-white/5 px-2.5 text-xs font-semibold leading-none text-zinc-100 outline-none transition focus:border-[#ff5e3a]/60 focus:bg-black/60 lg:w-44"
           />
         }
         rightExtra={
           <>
-            <div className="flex shrink-0 items-center gap-0.5 rounded-full border border-white/10 bg-white/[0.04] p-0.5">
+            <div className="flex h-8 shrink-0 items-center gap-0.5 rounded-full border border-white/10 bg-white/[0.04] p-0.5">
               <button
                 onClick={() => {
                   useEditorStore.temporal.getState().undo();
                   showToast('Undid last change');
                 }}
                 title="Undo (⌘Z)"
-                className="rounded-full p-1.5 text-zinc-300 transition active:scale-90 hover:bg-white/10 hover:text-white"
+                className="flex h-7 w-7 items-center justify-center rounded-full text-zinc-300 transition active:scale-90 hover:bg-white/10 hover:text-white"
               >
                 <Undo2 className="h-3.5 w-3.5" />
               </button>
@@ -1478,18 +1478,18 @@ export const EditorView: React.FC = () => {
                   showToast('Redid last change');
                 }}
                 title="Redo (⌘⇧Z)"
-                className="rounded-full p-1.5 text-zinc-300 transition active:scale-90 hover:bg-white/10 hover:text-white"
+                className="flex h-7 w-7 items-center justify-center rounded-full text-zinc-300 transition active:scale-90 hover:bg-white/10 hover:text-white"
               >
                 <Redo2 className="h-3.5 w-3.5" />
               </button>
             </div>
 
-            <div className="flex shrink-0 items-center gap-0.5 rounded-full border border-white/10 bg-white/[0.04] p-0.5">
+            <div className="flex h-8 shrink-0 items-center gap-0.5 rounded-full border border-white/10 bg-white/[0.04] p-0.5">
               <button
                 data-testid="open-command-palette-btn"
                 onClick={() => setShowPalette(true)}
                 title="Command Palette (⌘K)"
-                className="flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-2 py-1 text-[11px] font-semibold text-zinc-300 transition active:scale-95 hover:bg-white/10 hover:text-white"
+                className="flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-2.5 text-[11px] font-semibold leading-none text-zinc-300 transition active:scale-95 hover:bg-white/10 hover:text-white"
               >
                 <Command className="h-3 w-3 text-[#ff8c1a]" />K
               </button>
@@ -1498,7 +1498,7 @@ export const EditorView: React.FC = () => {
                 data-testid="open-voiceflow-btn"
                 onClick={() => setShowVoiceFlow(true)}
                 title="VoiceFlow Dictation & Custom Glossary (⌘⇧D)"
-                className="rounded-full p-1.5 text-zinc-300 transition active:scale-90 hover:bg-white/10 hover:text-white"
+                className="flex h-7 w-7 items-center justify-center rounded-full text-zinc-300 transition active:scale-90 hover:bg-white/10 hover:text-white"
               >
                 <Mic className="h-3.5 w-3.5 text-[#ff7b54]" />
               </button>
@@ -1511,7 +1511,7 @@ export const EditorView: React.FC = () => {
                   setShowScreenshot(true);
                 }}
                 title="Markup Current Frame as Screenshot (⌘C / ⌘S)"
-                className="rounded-full p-1.5 text-zinc-300 transition active:scale-90 hover:bg-white/10 hover:text-white"
+                className="flex h-7 w-7 items-center justify-center rounded-full text-zinc-300 transition active:scale-90 hover:bg-white/10 hover:text-white"
               >
                 <Camera className="h-3.5 w-3.5" />
               </button>
@@ -1519,7 +1519,7 @@ export const EditorView: React.FC = () => {
               <button
                 onClick={() => void handleExportMcpBundle()}
                 title="Export telemetry & timeline JSON bundle"
-                className="flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-2 py-1 text-[11px] font-medium text-zinc-300 transition active:scale-95 hover:bg-white/10 hover:text-white"
+                className="flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-2.5 text-[11px] font-medium leading-none text-zinc-300 transition active:scale-95 hover:bg-white/10 hover:text-white"
               >
                 <Braces className="h-3 w-3 text-[#14f195]" />
                 <span className="hidden xl:inline">JSON</span>
@@ -1531,7 +1531,7 @@ export const EditorView: React.FC = () => {
                 setIsPlaying(false);
                 setShowExport(true);
               }}
-              className="flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-gradient-to-r from-[#ff5e3a] to-[#ff8c1a] px-4 py-1.5 text-xs font-bold text-white shadow-[0_6px_20px_rgba(255,94,58,0.35)] transition active:scale-95 hover:brightness-110"
+              className="flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-gradient-to-r from-[#ff5e3a] to-[#ff8c1a] px-4 text-xs font-bold leading-none text-white shadow-[0_6px_20px_rgba(255,94,58,0.35)] transition active:scale-95 hover:brightness-110"
             >
               <Download className="h-3.5 w-3.5" />
               Export

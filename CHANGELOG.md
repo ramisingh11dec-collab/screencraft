@@ -3,6 +3,14 @@
 All notable changes to **ScreenCraft** are documented in this file.
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [0.5.2] — 2026-12-26
+
+### Fixed & Polished
+- **Pixel-Even macOS Titlebar & Toolbar Uniformity:** Aligned macOS traffic light vertical center (`y: 18`) cleanly with the 48px `WorkflowHeader` (`h-12`), standardized every topbar button, pill group, and project title input to exact uniform `32px` (`h-8`) height, consolidated Capture Target + Quick Tools onto a single even `32px` horizontal row, and standardized all bottom Capture Control Dock pills + Record button to exact uniform `36px` (`h-9`) height.
+- **Extended All-Capabilities Launch Demo (`v0.5.2`):** Re-rendered the 1080p60 Launch Demo MP4 & README GIF (~40s) showcasing every major workflow: live extension Privacy Blur & draggable placed Text, clean macOS HIG Capture & Multi-Clip Split/Slide, On-Device Whisper Script Cut Editor & Burn-In Captions, Optical Focus Lens & MacBook Bezel, VoiceFlow (`Live Stream | Local Whisper`) + Custom Glossary, Screenshot Markup Studio, `-14 LUFS` Voice Mastering, and 4K MP4 / `<10 MB` GIF Export.
+
+---
+
 ## [0.5.1] — 2026-12-26
 
 ### Added
